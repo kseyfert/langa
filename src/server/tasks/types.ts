@@ -45,8 +45,11 @@ export interface TaskType<T extends ExerciseType> {
     outputSchema: JsonSchema;
     /** Значения generate.md, нужные только этому типу; общие (юнит, тема, seed, фокус, недавние) подставляет конвейер. */
     generateValues?: Values;
-    /** Ответ генерации → содержимое задания; plan — план фокуса, он же content.focus. Ошибка — если задания из ответа не собрать. */
-    normalize(raw: unknown, plan: string[]): ContentByType[T];
+    /**
+     * Ответ генерации → содержимое задания; plan — план фокуса, он же content.focus; guide — юнита
+     * (sound берёт из него позицию звука). Ошибка — если задания из ответа не собрать.
+     */
+    normalize(raw: unknown, plan: string[], guide: string): ContentByType[T];
     /** Что уходит клиенту до проверки: без ключей, эталонов и объяснений. */
     publicContent(content: ContentByType[T]): PublicContentByType[T];
     /** Готовые предложения задания — генератору как «уже было» (variety.ts). */

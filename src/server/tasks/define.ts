@@ -28,6 +28,32 @@ export function closedContent<Item>(d: unknown, plan: string[], item: (i: unknow
     };
 }
 
+/** Пункт после сверки: годный — или причина, по которой он отброшен. */
+export type Vetted<Item> = { item: Item } | { rejected: string };
+
+/**
+ * Пункты закрытого задания со сверкой по словарю (sound, stress): как closedContent, но причины
+ * отброса сохраняются в content.rejected — по ним evals видят, что именно отбраковано.
+ * Ни одного годного — ошибка генерации.
+ */
+export function vettedContent<Item>(d: unknown, plan: string[], vet: (i: unknown) => Vetted<Item>) {
+    const o = (d ?? {}) as { instructions_ru?: unknown; items?: unknown };
+    const all = (Array.isArray(o.items) ? o.items : []).map(vet);
+    const kept = all.flatMap((v, k) => ('item' in v ? [k] : []));
+    const rejected = all.flatMap((v) => ('rejected' in v ? [v.rejected] : []));
+    if (!kept.length) {
+        throw new TaskError(rejected.length
+            ? `Ни один пункт не прошёл сверку со словарём (${rejected.length}). Попробуй ещё раз.`
+            : BAD_FORMAT);
+    }
+    return {
+        instructions_ru: isStr(o.instructions_ru) ? o.instructions_ru : '',
+        items: kept.map((k) => (all[k] as { item: Item }).item),
+        focus: kept.map((k) => plan[k] ?? ''),
+        ...(rejected.length && { rejected }),
+    };
+}
+
 /** Ответ на открытое задание: непустой текст. */
 export function parseOpenAnswer(raw: unknown): OpenAnswer {
     const text = (raw as { text?: unknown } | null)?.text;

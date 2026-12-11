@@ -37,5 +37,5 @@ export async function generate(type: ExerciseType, unitId: number, opts: Generat
     const raw = await askJson(prompt, MODEL_GENERATE, undefined, {
         call: 'generate', type, promptVersion: p.version, unitId, workspaceId: unit.workspaceId,
     }, def.outputSchema);
-    return { content: def.normalize(raw, focus), topic, model: MODEL_GENERATE, promptVersion: p.version };
+    return { content: def.normalize(raw, focus, unit.guide), topic, model: MODEL_GENERATE, promptVersion: p.version };
 }

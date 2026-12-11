@@ -5,7 +5,7 @@ import { useState, useTransition } from 'react';
 import { checkExercise } from '@/app/actions';
 import type { ClosedEvaluation, ContentByType } from '@/server/exercises/types';
 
-type ClosedType = 'gap' | 'choice';
+type ClosedType = 'gap' | 'choice' | 'sound' | 'stress';
 type Checked<T extends ClosedType> = { evaluation: ClosedEvaluation; solution: ContentByType[T] };
 
 /**

@@ -6,6 +6,7 @@ import { FreeExercise } from './FreeExercise';
 import { GapExercise } from './GapExercise';
 import { RephraseExercise } from './RephraseExercise';
 import { TranslateExercise } from './TranslateExercise';
+import { WordPickExercise } from './WordPickExercise';
 
 type Props = {
     exercise: ExerciseView;
@@ -23,5 +24,7 @@ export function AnyExercise({ exercise: ex, targetName, onDone }: Props) {
         case 'rephrase': return <RephraseExercise key={ex.id} exerciseId={ex.id} content={ex.content} targetName={targetName} onDone={onDone} />;
         case 'translate': return <TranslateExercise key={ex.id} exerciseId={ex.id} content={ex.content} targetName={targetName} onDone={onDone} />;
         case 'free': return <FreeExercise key={ex.id} exerciseId={ex.id} content={ex.content} targetName={targetName} onDone={onDone} />;
+        case 'sound': return <WordPickExercise key={ex.id} type="sound" exerciseId={ex.id} content={ex.content} onDone={onDone} />;
+        case 'stress': return <WordPickExercise key={ex.id} type="stress" exerciseId={ex.id} content={ex.content} onDone={onDone} />;
     }
 }

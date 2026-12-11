@@ -1,0 +1,5 @@
+/* Слово — главный объект пункта: вес как у слова в строке списка. */
+.wordpick__word { font-weight: 550; }
+/* Буквы, чей звук спрашивают, — маркером, как искомое слово в субтитре YouGlish (design.md):
+   не цветом --speak, им у нас ссылки и выбор. */
+.wordpick__letters { background: var(--speak-bg); color: var(--ink); font-weight: inherit; border-radius: var(--radius); padding-inline: 1px; }

@@ -1,0 +1,13 @@
+# Случаи набора stress-generate для рабочей области Pronunciation In Use (область — папка content/<key>/).
+# Источник истины — этот файл: запуск синхронизирует его в датасет Langfuse
+# pronunciation-in-use/stress-generate (новые и изменённые случаи — upsert, удалённые — в архив).
+# Темы нет: у области topics: []. unit_id — id юнита в базе, не номер в книге.
+# Пилотные юниты ударения.
+
+criteria: [syllables_ok, not_guessable, explain_ok]
+
+cases:
+  - id: two-syllable
+    unit_id: 294   # 28. Stress in two-syllable words
+  - id: longer-words
+    unit_id: 297   # 31. Stress in longer words 2

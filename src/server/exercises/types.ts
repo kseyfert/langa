@@ -1,7 +1,7 @@
 // Типы модуля «Задания» — specs/exercise-spec.md, разделы 2–4.
 // Без server-only: схема БД импортирует их и в скриптах вне Next.
 
-export const EXERCISE_TYPES = ['gap', 'choice', 'rephrase', 'translate', 'free'] as const;
+export const EXERCISE_TYPES = ['gap', 'choice', 'rephrase', 'translate', 'free', 'sound', 'stress'] as const;
 export type ExerciseType = (typeof EXERCISE_TYPES)[number];
 
 /** Статус задания — не хранится, выводится из последней попытки (exercises/index.ts, statusOf). */
@@ -24,6 +24,29 @@ export type ChoiceContent = {
     items: { text: string; options: string[]; correct: number; explain_ru: string }[];
     /** Как у GapContent. */
     focus?: string[];
+};
+
+/**
+ * Звук по написанию (произношение): какой звук дают выделенные буквы слова. Варианты — «/IPA/ — слово-пример»
+ * в символах книги. ipa — транскрипция слова из словаря (Britfone), в символах книги, со знаком ударения.
+ */
+export type SoundContent = {
+    instructions_ru: string;
+    items: { word: string; letters: string; options: string[]; correct: number; explain_ru: string; ipa: string }[];
+    /** Как у GapContent. */
+    focus?: string[];
+    /** Пункты, отброшенные при нормализации: «слово — причина». Для evals и разбора; ученику не показывается. */
+    rejected?: string[];
+};
+
+/** Ударение по написанию: на какой из слогов (по написанию) падает ударение. ipa — как у SoundContent. */
+export type StressContent = {
+    instructions_ru: string;
+    items: { word: string; syllables: string[]; correct: number; explain_ru: string; ipa: string }[];
+    /** Как у GapContent. */
+    focus?: string[];
+    /** Как у SoundContent. */
+    rejected?: string[];
 };
 
 export type TranslateContent = {
@@ -61,6 +84,8 @@ export type ContentByType = {
     translate: TranslateContent;
     rephrase: RephraseContent;
     free: FreeContent;
+    sound: SoundContent;
+    stress: StressContent;
 };
 export type ExerciseContent = ContentByType[ExerciseType];
 
@@ -73,6 +98,8 @@ export type PublicContentByType = {
     translate: Omit<TranslateContent, 'target_note_ru' | 'reference_en' | 'focus'>;
     rephrase: Omit<RephraseContent, 'reference_en' | 'focus' | 'start_with'>;
     free: Omit<FreeContent, 'reference_en' | 'focus'>;
+    sound: { instructions_ru: string; items: { word: string; letters: string; options: string[] }[] };
+    stress: { instructions_ru: string; items: { word: string; syllables: string[] }[] };
 };
 
 // --- Ответ и оценка попытки (раздел 4) ---
@@ -86,6 +113,8 @@ export type AnswerByType = {
     translate: OpenAnswer;
     rephrase: OpenAnswer;
     free: OpenAnswer;
+    sound: ChoiceAnswer;
+    stress: ChoiceAnswer;
 };
 export type Answer = AnswerByType[ExerciseType];
 

@@ -24,6 +24,8 @@ import * as freeGrade from './free-grade';
 import * as gapGenerate from './gap-generate';
 import * as rephraseGenerate from './rephrase-generate';
 import * as rephraseGrade from './rephrase-grade';
+import * as soundGenerate from './sound-generate';
+import * as stressGenerate from './stress-generate';
 import { suiteFile, type Suite, type SuiteCase, type Units } from './suite';
 import * as translateGenerate from './translate-generate';
 import * as translateGrade from './translate-grade';
@@ -32,6 +34,7 @@ const SUITES: Record<string, (area: string) => Suite> = {
     'gap-generate': gapGenerate.suite, 'choice-generate': choiceGenerate.suite,
     'rephrase-generate': rephraseGenerate.suite, 'translate-generate': translateGenerate.suite, 'free-generate': freeGenerate.suite,
     'rephrase-grade': rephraseGrade.suite, 'translate-grade': translateGrade.suite, 'free-grade': freeGrade.suite,
+    'sound-generate': soundGenerate.suite, 'stress-generate': stressGenerate.suite,
 };
 
 /**

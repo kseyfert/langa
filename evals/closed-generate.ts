@@ -1,13 +1,13 @@
 import fs from 'node:fs';
 import type { Evaluation, Evaluator, ExperimentItemResult } from '@langfuse/client';
 import { getUnit } from '../src/server/catalog';
-import type { ChoiceContent, GapContent } from '../src/server/exercises/types';
+import type { ChoiceContent, GapContent, SoundContent, StressContent } from '../src/server/exercises/types';
 import { askJson } from '../src/server/tasks/claude';
 import { generate } from '../src/server/tasks/generate';
 import { prompts, promptSet, unitValues } from '../src/server/tasks/prompt';
 import { areaCriteria, controlCases, isControl, itemProblems, suiteFile, topicCases, type Control, type Problem, type Suite } from './suite';
 
-// Общее у наборов генерации закрытых типов (gap-generate, choice-generate; architecture.md, «Evals»):
+// Общее у наборов генерации закрытых типов (gap-, choice-, sound-, stress-generate; architecture.md, «Evals»):
 // настоящая генерация без записи в базу, оценки кодом и судьёй по каждому пункту. Ключ проверяется
 // локально — неверный ключ, пункт не по юниту или угадываемый ответ прямо портят рейтинг.
 // Чем типы различаются — критерии судьи, вид пункта для судьи и отчёта, проверка пункта кодом.
@@ -15,8 +15,8 @@ import { areaCriteria, controlCases, isControl, itemProblems, suiteFile, topicCa
 const ITEMS = 6;
 const JUDGE_MODEL = 'claude-opus-5-5';
 
-type ClosedType = 'gap' | 'choice';
-type Content = GapContent | ChoiceContent;
+type ClosedType = 'gap' | 'choice' | 'sound' | 'stress';
+type Content = GapContent | ChoiceContent | SoundContent | StressContent;
 
 /** Обычный случай — юнит и тема; контрольный — готовое задание (можно из одного пункта), генерации нет. */
 export type Input = { unit_id: number; topic: string } | { unit_id: number; content: Content };
@@ -94,8 +94,10 @@ function codeChecks<I>(spec: ClosedSpec<I>): Evaluator {
             const issue = spec.invalid?.(it);
             return issue ? [{ item: i + 1, issue }] : [];
         });
-        // Отброшенные normalize пункты не видны по отдельности — только как нехватка.
-        if (all.length < ITEMS) problems.push({ item: 0, issue: `валидацию формы прошли ${all.length} пунктов из ${ITEMS}` });
+        // Отброшенные normalize пункты видны как нехватка; у типов со сверкой по словарю — ещё и с причиной.
+        const rejected = (o.content as { rejected?: string[] }).rejected ?? [];
+        for (const r of rejected) problems.push({ item: 0, issue: `отброшен: ${r}` });
+        if (all.length < ITEMS && rejected.length < ITEMS - all.length) problems.push({ item: 0, issue: `валидацию формы прошли ${all.length} пунктов из ${ITEMS}` });
         const valid = items.length - problems.filter((p) => p.item).length;
         return { name: 'valid_items', value: valid / ITEMS, comment: problems.map((p) => p.issue).join('; ') || undefined, metadata: { problems } };
     };
@@ -175,6 +177,9 @@ function reportItem<I>(spec: ClosedSpec<I>, criteria: ItemCriterion[]) {
             if (v) out.push(`- судья: ${judged(v, criteria)}`, `- note_ru: ${v.note_ru || '—'}`);
             out.push('');
         });
+        // Сверка по словарю (sound, stress): что отброшено и почему — главное при настройке промпта.
+        const rejected = (o.content as { rejected?: string[] }).rejected ?? [];
+        if (rejected.length) out.push('### Отброшено словарём', '', ...rejected.map((x) => `- ${x}`), '');
         return out.join('\n').trimEnd();
     };
 }

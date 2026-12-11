@@ -75,9 +75,8 @@ function typeProblems(types: unknown): string[] {
         const prev = types[i - 1] as Record<string, unknown> | undefined;
         if (i === 0 ? t.fromM !== 0 : !inRange(t.fromM, 0, 100) || !(isNum(prev?.fromM) && (t.fromM as number) >= prev.fromM)) {
             out.push(`${at}: fromM ${JSON.stringify(t.fromM)} — у первого типа 0, дальше 0–100 по неубыванию`);
-        } else if (i > 0 && t.fromM === 0) {
-            out.push(`${at}: fromM 0 — группа с первым типом невозможна`);
         }
+        // Группа с первым типом (fromM 0) допустима: с units.types у юнита своя нижняя ступень (planner.md §4).
         if (!inRange(t.difficulty, 0, 100) || (i > 0 && isNum(prev?.difficulty) && (t.difficulty as number) < prev.difficulty)) {
             out.push(`${at}: difficulty ${JSON.stringify(t.difficulty)} — 0–100, по неубыванию`);
         }

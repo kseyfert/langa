@@ -1,0 +1,17 @@
+# Случаи набора sound-generate для рабочей области Pronunciation In Use (область — папка content/<key>/).
+# Источник истины — этот файл: запуск синхронизирует его в датасет Langfuse
+# pronunciation-in-use/sound-generate (новые и изменённые случаи — upsert, удалённые — в архив).
+# Темы нет: у области topics: []. unit_id — id юнита в базе, не номер в книге.
+# Пилотные юниты звуков: два — позиция «любая», два — «конец слова» (окончания).
+
+criteria: [letters_ok, not_guessable, distractors_plausible, explain_ok]
+
+cases:
+  - id: ei-ae
+    unit_id: 268   # 2. The vowel sounds /eɪ/ and /æ/
+  - id: sh-dzh-ch
+    unit_id: 278   # 12. The consonant sounds /ʃ/, /dʒ/ and /tʃ/
+  - id: s-endings
+    unit_id: 289   # 23. Words with -s endings
+  - id: ed-endings
+    unit_id: 290   # 24. Words with -ed endings

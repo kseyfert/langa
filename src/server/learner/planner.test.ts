@@ -292,14 +292,16 @@ test('nextExercise чередует группу: free → translate → free', 
     assert.deepEqual(seq, ['free', 'translate', 'free']);
 });
 
-test('группа с разными константами или с первым типом — ошибка конфига', () => {
+test('группа с разными константами — ошибка конфига; группа с первым типом допустима', () => {
     const gap = { type: 'gap', fromM: 0, difficulty: 20, levelCap: 50, memoryWeight: 0.2, easy: true };
     const tr = { type: 'translate', fromM: 55, difficulty: 70, levelCap: 100, memoryWeight: 1, easy: false };
     const fr = { ...tr, type: 'free' };
     assert.doesNotThrow(() => learnerConfig([gap, tr, fr]));
     assert.throws(() => learnerConfig([gap, tr, { ...fr, difficulty: 75 }]), /должны совпадать difficulty/);
     assert.throws(() => learnerConfig([gap, tr, { ...fr, memoryWeight: 0.8 }]), /memoryWeight/);
-    assert.throws(() => learnerConfig([gap, { ...tr, fromM: 0 }]), /группа с первым типом/);
+    // Группа с первым типом — как у Pronunciation In Use (sound и stress, оба fromM 0): константы те же — можно.
+    assert.doesNotThrow(() => learnerConfig([gap, { ...gap, type: 'choice' }]));
+    assert.throws(() => learnerConfig([gap, { ...tr, fromM: 0 }]), /должны совпадать/);
     assert.throws(() => learnerConfig([gap, tr, { ...fr, fromM: 50, difficulty: 70 }]), /fromM/);
 });
 
