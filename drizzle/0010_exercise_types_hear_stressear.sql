@@ -1,0 +1,2 @@
+ALTER TABLE "exercises" DROP CONSTRAINT "exercises_type_check";--> statement-breakpoint
+ALTER TABLE "exercises" ADD CONSTRAINT "exercises_type_check" CHECK ("exercises"."type" in ('gap', 'choice', 'rephrase', 'translate', 'free', 'sound', 'stress', 'hear', 'stressear'));

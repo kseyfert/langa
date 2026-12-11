@@ -1,13 +1,13 @@
 import fs from 'node:fs';
 import type { Evaluation, Evaluator, ExperimentItemResult } from '@langfuse/client';
 import { getUnit } from '../src/server/catalog';
-import type { ChoiceContent, GapContent, SoundContent, StressContent } from '../src/server/exercises/types';
+import type { ChoiceContent, GapContent, HearContent, SoundContent, StressContent, StressearContent } from '../src/server/exercises/types';
 import { askJson } from '../src/server/tasks/claude';
 import { generate } from '../src/server/tasks/generate';
 import { prompts, promptSet, unitValues } from '../src/server/tasks/prompt';
 import { areaCriteria, controlCases, isControl, itemProblems, suiteFile, topicCases, type Control, type Problem, type Suite } from './suite';
 
-// Общее у наборов генерации закрытых типов (gap-, choice-, sound-, stress-generate; architecture.md, «Evals»):
+// Общее у наборов генерации закрытых типов (gap-, choice-, sound-, stress-, hear-, stressear-generate; architecture.md, «Evals»):
 // настоящая генерация без записи в базу, оценки кодом и судьёй по каждому пункту. Ключ проверяется
 // локально — неверный ключ, пункт не по юниту или угадываемый ответ прямо портят рейтинг.
 // Чем типы различаются — критерии судьи, вид пункта для судьи и отчёта, проверка пункта кодом.
@@ -15,8 +15,8 @@ import { areaCriteria, controlCases, isControl, itemProblems, suiteFile, topicCa
 const ITEMS = 6;
 const JUDGE_MODEL = 'claude-opus-5-5';
 
-type ClosedType = 'gap' | 'choice' | 'sound' | 'stress';
-type Content = GapContent | ChoiceContent | SoundContent | StressContent;
+type ClosedType = 'gap' | 'choice' | 'sound' | 'stress' | 'hear' | 'stressear';
+type Content = GapContent | ChoiceContent | SoundContent | StressContent | HearContent | StressearContent;
 
 /** Обычный случай — юнит и тема; контрольный — готовое задание (можно из одного пункта), генерации нет. */
 export type Input = { unit_id: number; topic: string } | { unit_id: number; content: Content };
@@ -177,7 +177,7 @@ function reportItem<I>(spec: ClosedSpec<I>, criteria: ItemCriterion[]) {
             if (v) out.push(`- судья: ${judged(v, criteria)}`, `- note_ru: ${v.note_ru || '—'}`);
             out.push('');
         });
-        // Сверка по словарю (sound, stress): что отброшено и почему — главное при настройке промпта.
+        // Сверка по словарю (sound, stress, hear, stressear): что отброшено и почему — главное при настройке промпта.
         const rejected = (o.content as { rejected?: string[] }).rejected ?? [];
         if (rejected.length) out.push('### Отброшено словарём', '', ...rejected.map((x) => `- ${x}`), '');
         return out.join('\n').trimEnd();
@@ -197,7 +197,8 @@ export const closedGenerateSuite = <I>(spec: ClosedSpec<I>) => (area: string): S
             if ('content' in i) return { content: i.content } satisfies Output;
             try {
                 // Тема из случая, недавних заданий нет: случай воспроизводим и не зависит от лога.
-                const g = await generate(spec.type, i.unit_id, { topic: i.topic, recent: [] });
+                // Звук не делается: проверке звука хватает фонем, синтез оценкам ничего не даёт.
+                const g = await generate(spec.type, i.unit_id, { topic: i.topic, recent: [], audio: false });
                 return { content: g.content as Content } satisfies Output;
             } catch (e) {
                 // Сбой генерации — тоже результат прогона (valid_items 0), а не выпавший случай.

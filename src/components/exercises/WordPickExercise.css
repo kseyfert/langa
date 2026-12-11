@@ -3,3 +3,8 @@
 /* Буквы, чей звук спрашивают, — маркером, как искомое слово в субтитре YouGlish (design.md):
    не цветом --speak, им у нас ссылки и выбор. */
 .wordpick__letters { background: var(--speak-bg); color: var(--ink); font-weight: inherit; border-radius: var(--radius); padding-inline: 1px; }
+/* «▶» задания на слух стоит перед словом, у hear — перед вариантами, в одной с ними строке. */
+.wordpick__play { vertical-align: middle; margin-right: var(--s-1); }
+.wordpick__line { display: flex; align-items: center; }
+/* Ссылка на запись Wiktionary — цветом ссылок (design.md), не браузерным синим. */
+.exercise__note a { color: var(--speak); }

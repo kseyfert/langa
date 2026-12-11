@@ -26,5 +26,7 @@ export function AnyExercise({ exercise: ex, targetName, onDone }: Props) {
         case 'free': return <FreeExercise key={ex.id} exerciseId={ex.id} content={ex.content} targetName={targetName} onDone={onDone} />;
         case 'sound': return <WordPickExercise key={ex.id} type="sound" exerciseId={ex.id} content={ex.content} onDone={onDone} />;
         case 'stress': return <WordPickExercise key={ex.id} type="stress" exerciseId={ex.id} content={ex.content} onDone={onDone} />;
+        case 'hear': return <WordPickExercise key={ex.id} type="hear" exerciseId={ex.id} content={ex.content} onDone={onDone} />;
+        case 'stressear': return <WordPickExercise key={ex.id} type="stressear" exerciseId={ex.id} content={ex.content} onDone={onDone} />;
     }
 }

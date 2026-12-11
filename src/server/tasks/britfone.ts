@@ -103,3 +103,92 @@ export function hasSeq(phones: string[], sub: string[]): boolean {
 /** Кончаются ли фонемы последовательностью sub. */
 export const endsWith = (phones: string[], sub: string[]) =>
     sub.length <= phones.length && sub.every((p, k) => phones[phones.length - sub.length + k] === p);
+
+// --- Фонемы espeak (phonemizer) ↔ Britfone: проверка звука в hear и stressear ---
+// Таблица снята сверкой всего словаря (~16 тыс. слов) с фонемами голосов en-gb-x-rp и en:
+// после неё расходятся единицы процентов слов, и это настоящие расхождения (s/z, редукция).
+
+/** Токены espeak из нескольких символов; разбор жадный, от длинных. */
+const ESPEAK_MULTI = ['aɪə', 'aʊə', 'tʃ', 'dʒ', 'eɪ', 'aɪ', 'ɔɪ', 'aʊ', 'əʊ', 'iə', 'eə', 'ʊə', 'iː', 'uː', 'ɑː', 'ɔː', 'ɜː', 'ɪə'];
+
+/** Символы espeak, которые Britfone пишет иначе; трифтонги espeak у Britfone — две фонемы. a — у голоса en (plˈan). */
+const ESPEAK_TO_BRIT: Record<string, string[]> = {
+    ɐ: ['ə'], ʌ: ['ɐ'], ɡ: ['g'], iə: ['ɪə'], eə: ['ɛə'], aɪə: ['aɪ', 'ə'], aʊə: ['aʊ', 'ə'], a: ['æ'],
+};
+
+/**
+ * Фонемы одного слова от phonemizer («fətˈɒɡɹəfɪ») → фонемы Britfone с ударением. Знак ударения
+ * espeak стоит перед гласной (иногда перед слогом) — относится к ближайшей гласной после него.
+ */
+export function fromEspeak(s: string): Pron {
+    const pron: Pron = { phones: [], primary: null, secondary: [] };
+    let mark: 'ˈ' | 'ˌ' | null = null;
+    for (let i = 0; i < s.length;) {
+        const ch = s[i];
+        if (ch === 'ˈ' || ch === 'ˌ') { mark = ch; i++; continue; }
+        if (/\s/.test(ch)) { i++; continue; }
+        const t = ESPEAK_MULTI.find((m) => s.startsWith(m, i)) ?? ch;
+        i += t.length;
+        for (const p of ESPEAK_TO_BRIT[t] ?? [t]) {
+            if (mark && isVowel(p)) {
+                if (mark === 'ˈ' && pron.primary == null) pron.primary = pron.phones.length;
+                else if (mark === 'ˌ') pron.secondary.push(pron.phones.length);
+                mark = null;
+            }
+            pron.phones.push(p);
+        }
+    }
+    return pron;
+}
+
+/** Безударное конечное «y» (happy): espeak пишет ɪ, Britfone — i. При сверке это один звук. */
+const same = (a: string, b: string) => a === b || (a === 'i' ? 'ɪ' : a) === (b === 'i' ? 'ɪ' : b);
+
+/** Номер ударной гласной (0 — первая) и число гласных. */
+export function stressOf(p: Pron): { stressed: number; vowels: number } {
+    const vowels = p.phones.flatMap((x, i) => (isVowel(x) ? [i] : []));
+    return { stressed: p.primary == null ? -1 : vowels.indexOf(p.primary), vowels: vowels.length };
+}
+
+/**
+ * Разница двух слов: общее начало и конец отрезаны, остаются середины — что одно слово
+ * меняет или добавляет к другому (plan/plane: æ | eɪ; walk/walked: — | t).
+ */
+export function contrast(a: string[], b: string[]): { start: number; a: string[]; b: string[] } {
+    let start = 0;
+    while (start < a.length && start < b.length && same(a[start], b[start])) start++;
+    let end = 0;
+    while (end < a.length - start && end < b.length - start && same(a[a.length - 1 - end], b[b.length - 1 - end])) end++;
+    return { start, a: a.slice(start, a.length - end), b: b.slice(start, b.length - end) };
+}
+
+/**
+ * Совпадает ли звучащее (espeak) с Britfone на отрезке [from, to) — там, где пара различается.
+ * Выравнивание по расстоянию правки: каждая фонема отрезка должна встать против такой же, и
+ * внутри отрезка и на его краях (у пустого — на его месте) не должно быть лишних фонем espeak.
+ * Расхождения вне отрезка (редукция в другом слоге) звуку юнита не мешают.
+ */
+export function sameOn(spoken: string[], dict: string[], from: number, to: number): boolean {
+    const m = dict.length, n = spoken.length;
+    const D = Array.from({ length: m + 1 }, (_, i) => Array.from({ length: n + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0)));
+    for (let i = 1; i <= m; i++) {
+        for (let j = 1; j <= n; j++) {
+            D[i][j] = Math.min(D[i - 1][j] + 1, D[i][j - 1] + 1, D[i - 1][j - 1] + (same(dict[i - 1], spoken[j - 1]) ? 0 : 1));
+        }
+    }
+    // Обратный ход: i — позиция в словаре; вставка espeak между dict[i-1] и dict[i] — «на месте i».
+    for (let i = m, j = n; i > 0 || j > 0;) {
+        const inside = i - 1 >= from && i - 1 < to;
+        if (i > 0 && j > 0 && D[i][j] === D[i - 1][j - 1] + (same(dict[i - 1], spoken[j - 1]) ? 0 : 1)) {
+            if (inside && !same(dict[i - 1], spoken[j - 1])) return false;
+            i--; j--;
+        } else if (i > 0 && D[i][j] === D[i - 1][j] + 1) {
+            if (inside) return false;
+            i--;
+        } else {
+            if (i >= from && i <= to) return false;
+            j--;
+        }
+    }
+    return true;
+}

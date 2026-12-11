@@ -1,14 +1,18 @@
 # Настройки области Pronunciation In Use. Проверяются при старте сервера (specs/exercise-types.md):
 # неверное значение — сервер не стартует.
 
-# Типы — закрытые, по написанию слова: какой звук дают буквы (sound) и на какой слог ударение (stress).
-# Оба fromM 0 — группа с первым типом: у юнита звуков только sound, у юнита ударения только stress
-# (units.types), так что у каждого юнита своя лестница из одной ступени. Константы — как у gap:
-# лёгкое узнавание (easy), выше EASY_MAX_STAGE и levelCap 50 такие юниты пока не поднимутся.
+# Типы — закрытые. По написанию слова: какой звук дают буквы (sound) и на какой слог ударение (stress);
+# на слух: какое слово пары прозвучало (hear) и какой слог ударный в прозвучавшем слове (stressear).
+# Ступень 0 — sound и stress, ступень 30 — hear и stressear: у юнита звуков {sound, hear}, у юнита
+# ударения {stress, stressear} (units.types), так что у каждого юнита своя лестница из двух ступеней.
+# Константы ступени 0 — как у gap: лёгкое узнавание (easy), levelCap 50. На слух — чуть труднее
+# и выше потолок, но тоже узнавание (easy): выше EASY_MAX_STAGE такие юниты пока не поднимутся.
 # difficulty, levelCap, memoryWeight, easy — константы типа в модели ученика (rating-model.md §0).
 types:
-  - { type: sound,  fromM: 0, difficulty: 20, levelCap: 50, memoryWeight: 0.2, easy: true }
-  - { type: stress, fromM: 0, difficulty: 20, levelCap: 50, memoryWeight: 0.2, easy: true }
+  - { type: sound,     fromM: 0, difficulty: 20, levelCap: 50, memoryWeight: 0.2, easy: true }
+  - { type: stress,    fromM: 0, difficulty: 20, levelCap: 50, memoryWeight: 0.2, easy: true }
+  - { type: hear,      fromM: 30, difficulty: 30, levelCap: 60, memoryWeight: 0.25, easy: true }
+  - { type: stressear, fromM: 30, difficulty: 30, levelCap: 60, memoryWeight: 0.25, easy: true }
 
 # Тем нет: задание — отдельные слова, контекста у них нет. Промпты области {{topic}} не используют.
 topics: []

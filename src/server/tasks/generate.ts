@@ -1,15 +1,19 @@
 import 'server-only';
 import { getUnit, unitTypes } from '../catalog';
 import { workspaceContent } from '../content';
-import type { ExerciseType } from '../exercises/types';
+import { isWikiAudio, type ExerciseContent, type ExerciseType } from '../exercises/types';
+import { audioFile, SynthesisError } from '../speech/audio';
 import { askJson, MODEL_GENERATE } from './claude';
 import { prompts, seed, unitValues } from './prompt';
 import { typeOf } from './registry';
-import { TaskError, type Generated } from './types';
+import { TaskError, type Generated, type TaskType } from './types';
 import { plan, recent } from './variety';
 
-/** Тема и недавние задания извне — для evals. Приложение их не передаёт: тема случайная, недавние — из лога. */
-export type GenerateOptions = { topic?: string; recent?: string[] };
+/**
+ * Тема и недавние задания извне — для evals. Приложение их не передаёт: тема случайная, недавние — из лога.
+ * audio: false — не делать звук (evals: им нужна только проверка звука фонемами).
+ */
+export type GenerateOptions = { topic?: string; recent?: string[]; audio?: boolean };
 
 /**
  * Составить задание по юниту — один конвейер на все типы: тема, недавние задания, план фокуса,
@@ -37,5 +41,35 @@ export async function generate(type: ExerciseType, unitId: number, opts: Generat
     const raw = await askJson(prompt, MODEL_GENERATE, undefined, {
         call: 'generate', type, promptVersion: p.version, unitId, workspaceId: unit.workspaceId,
     }, def.outputSchema);
-    return { content: def.normalize(raw, focus, unit.guide), topic, model: MODEL_GENERATE, promptVersion: p.version };
+    let content = await def.normalize(raw, focus, unit.guide, ws.key);
+    if (def.audio && opts.audio !== false) content = await withAudio(def, content);
+    return { content, topic, model: MODEL_GENERATE, promptVersion: p.version };
+}
+
+type WithItems = { items: unknown[]; focus?: string[]; rejected?: string[] };
+
+/**
+ * Звук задания — сейчас, а не при показе: к первому «▶» он уже в кэше. Синтез не похож на речь —
+ * пункт отбрасывается с причиной в rejected (как пункты, не прошедшие словарь). Запись Wiktionary
+ * не скачалась — не беда, маршрут /api/audio попробует снова; иная ошибка синтеза — ошибка генерации.
+ */
+async function withAudio<C extends ExerciseContent>(def: TaskType<ExerciseType>, content: C): Promise<C> {
+    const names = def.sentences(content);
+    const problems = await Promise.all(def.audio!(content).map(async (list, i) => {
+        for (const a of list) {
+            try {
+                await audioFile(a);
+            } catch (e) {
+                if (e instanceof SynthesisError) return `${names[i]} — ${e.message}`;
+                if (!isWikiAudio(a)) throw e;
+                console.error(e);
+            }
+        }
+    }));
+    if (problems.every((p) => p === undefined)) return content;
+    const c = content as unknown as WithItems;
+    const keep = problems.flatMap((p, i) => (p === undefined ? [i] : []));
+    const rejected = [...(c.rejected ?? []), ...problems.filter((p): p is string => p !== undefined)];
+    if (!keep.length) throw new TaskError(`Синтез речи не удался ни в одном пункте: ${rejected.at(-1)}`);
+    return { ...c, items: keep.map((i) => c.items[i]), ...(c.focus && { focus: keep.map((i) => c.focus![i]) }), rejected } as unknown as C;
 }

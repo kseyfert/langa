@@ -1,4 +1,4 @@
-import type { AnswerByType, ContentByType, Evaluation, ExerciseType, PublicContentByType } from '../exercises/types';
+import type { AnswerByType, ContentByType, Evaluation, ExerciseType, ItemAudio, PublicContentByType } from '../exercises/types';
 import type { JsonSchema } from './claude';
 import type { Values } from './prompt';
 
@@ -47,11 +47,17 @@ export interface TaskType<T extends ExerciseType> {
     generateValues?: Values;
     /**
      * Ответ генерации → содержимое задания; plan — план фокуса, он же content.focus; guide — юнита
-     * (sound берёт из него позицию звука). Ошибка — если задания из ответа не собрать.
+     * (sound берёт из него позицию звука, hear — звуки юнита); area — key области (голоса hear и
+     * stressear — из её voices.yaml). Ошибка — если задания из ответа не собрать.
      */
-    normalize(raw: unknown, plan: string[], guide: string): ContentByType[T];
-    /** Что уходит клиенту до проверки: без ключей, эталонов и объяснений. */
-    publicContent(content: ContentByType[T]): PublicContentByType[T];
+    normalize(raw: unknown, plan: string[], guide: string, area: string): ContentByType[T] | Promise<ContentByType[T]>;
+    /** Что уходит клиенту до проверки: без ключей, эталонов и объяснений. id — задания (адреса звука). */
+    publicContent(content: ContentByType[T], id: number): PublicContentByType[T];
+    /**
+     * Описания звука задания по пунктам (hear, stressear): конвейер делает звук при генерации, чтобы
+     * к показу он был в кэше; пункт, чей синтез не прошёл проверку длительности, отбрасывается.
+     */
+    audio?(content: ContentByType[T]): ItemAudio[][];
     /** Готовые предложения задания — генератору как «уже было» (variety.ts). */
     sentences(content: ContentByType[T]): string[];
     /** Разобрать ответ, пришедший от клиента; ошибка — если он не той формы. */

@@ -21,3 +21,4 @@ ecosystem.config.cjs
 
 # Отчёты прогонов evals — для калибровки судьи, не для git.
 /evals/reports
+/data

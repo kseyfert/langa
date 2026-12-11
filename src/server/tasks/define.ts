@@ -37,8 +37,24 @@ export type Vetted<Item> = { item: Item } | { rejected: string };
  * Ни одного годного — ошибка генерации.
  */
 export function vettedContent<Item>(d: unknown, plan: string[], vet: (i: unknown) => Vetted<Item>) {
-    const o = (d ?? {}) as { instructions_ru?: unknown; items?: unknown };
-    const all = (Array.isArray(o.items) ? o.items : []).map(vet);
+    return assemble(d, plan, rawItems(d).map(vet));
+}
+
+/**
+ * То же со сверкой, которой нужны все пункты сразу и время (hear, stressear: фонемы, голоса,
+ * Wiktionary): vetAll получает пункты ответа модели и отдаёт вердикты в том же порядке.
+ */
+export async function vettedContentAsync<Item>(d: unknown, plan: string[], vetAll: (items: unknown[]) => Promise<Vetted<Item>[]>) {
+    return assemble(d, plan, await vetAll(rawItems(d)));
+}
+
+const rawItems = (d: unknown): unknown[] => {
+    const items = (d as { items?: unknown } | null)?.items;
+    return Array.isArray(items) ? items : [];
+};
+
+function assemble<Item>(d: unknown, plan: string[], all: Vetted<Item>[]) {
+    const o = (d ?? {}) as { instructions_ru?: unknown };
     const kept = all.flatMap((v, k) => ('item' in v ? [k] : []));
     const rejected = all.flatMap((v) => ('rejected' in v ? [v.rejected] : []));
     if (!kept.length) {

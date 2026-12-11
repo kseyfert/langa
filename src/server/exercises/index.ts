@@ -58,7 +58,7 @@ export async function listExercises({ unitId, limit = 50 }: { unitId?: number; l
 
 /** Содержимое для клиента до проверки: без ключей ответов, эталонов и объяснений — что именно, решает тип. */
 export function publicContent(ex: Exercise): PublicContentByType[ExerciseType] {
-    return typeOf(ex.type).publicContent(ex.content);
+    return typeOf(ex.type).publicContent(ex.content, ex.id);
 }
 
 /**

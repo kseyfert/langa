@@ -17,7 +17,8 @@ function verdict(p: Pron, syllables: number, correct: number): string | undefine
     if (stressed !== correct) return stressed < 0 ? 'в транскрипции нет ударения' : `ударный слог ${stressed + 1}, а не ${correct + 1}`;
 }
 
-function vet(i: unknown): Vetted<Item> {
+/** Пункт stress: форма, затем словарь. Им же сверяет слова stressear. */
+export function vet(i: unknown): Vetted<Item> {
     const o = (i ?? {}) as { word?: unknown; syllables?: unknown; correct?: unknown; explain_ru?: unknown };
     const word = isStr(o.word) ? o.word.trim() : '';
     const syllables = Array.isArray(o.syllables) && o.syllables.every(isStr) ? (o.syllables as string[]).map((x) => x.trim()) : [];
