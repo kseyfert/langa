@@ -13,8 +13,10 @@ import './SessionPlayer.css';
 
 const TIMES = PLANNER_CONFIG.SESSION_OPTIONS;
 const DEFAULT_MIN = 15;
-// Уход со вкладки или из окна ставит сессию на паузу. Снимается пауза вручную — тем же таймером.
+// Уход со вкладки или из окна ставит сессию на паузу. Вернулся быстрее AUTO_RESUME_MS — пауза
+// снимается сама (заглянул в словарь), дольше — только вручную: таймером или ▶ на слое паузы.
 const AUTO_PAUSE = true;
+const AUTO_RESUME_MS = 60_000;
 
 // Длительность запоминается в браузере — удобство, а не данные.
 const MIN_KEY = 'langa:session-min';
@@ -77,6 +79,8 @@ export function SessionPlayer({ workspaceId }: { workspaceId: number }) {
     const [now, setNow] = useState(0);
     // Когда поставлена пауза; null — время идёт. При снятии конец сессии сдвигается на простой.
     const [pausedAt, setPausedAt] = useState<number | null>(null);
+    // Пауза поставлена уходом со вкладки, а не вручную: только такую снимает возврат.
+    const autoPaused = useRef(false);
     const [over, setOver] = useState(false);
     const [current, setCurrent] = useState<Current | null>(null);
     const [done, setDone] = useState<boolean | null>(null);
@@ -112,7 +116,11 @@ export function SessionPlayer({ workspaceId }: { workspaceId: number }) {
     // Автопауза — только пока время идёт: после его конца пауза уже ничего не значит.
     useEffect(() => {
         if (!AUTO_PAUSE || !running || over) return;
-        const pause = () => endAt != null && Date.now() < endAt && setPausedAt(Date.now());
+        const pause = () => {
+            if (endAt == null || Date.now() >= endAt) return;
+            autoPaused.current = true;
+            setPausedAt(Date.now());
+        };
         const onHide = () => document.hidden && pause();
         // blur — переход в другое окно, visibilitychange — во вкладку или свёрнутое окно.
         window.addEventListener('blur', pause);
@@ -148,11 +156,48 @@ export function SessionPlayer({ workspaceId }: { workspaceId: number }) {
     );
 
     const togglePause = () => {
+        autoPaused.current = false;
         if (pausedAt == null) return setPausedAt(Date.now());
         const idle = Date.now() - pausedAt;
         setEndAt((e) => e == null ? e : e + idle);
         setPausedAt(null);
     };
+
+    // Возврат на вкладку: автопауза короче минуты снимается сама. Ждём и видимости, и фокуса —
+    // при переключении вкладок они приходят по очереди, снять паузу надо на втором.
+    useEffect(() => {
+        if (pausedAt == null || !autoPaused.current) return;
+        const back = () => {
+            if (document.hidden || !document.hasFocus() || !autoPaused.current) return;
+            if (Date.now() - pausedAt < AUTO_RESUME_MS) togglePause();
+            else autoPaused.current = false;
+        };
+        window.addEventListener('focus', back);
+        document.addEventListener('visibilitychange', back);
+        return () => {
+            window.removeEventListener('focus', back);
+            document.removeEventListener('visibilitychange', back);
+        };
+    });
+
+    // Пауза с клавиатуры. Esc — потому что ничего не печатает и жмётся прямо из поля ответа.
+    // Снять паузу — ещё пробелом и Enter: задание под слоем inert, печатать некуда.
+    // Те же границы, что у таймера: до первого задания и после конца времени — ничего.
+    useEffect(() => {
+        if (endAt == null || over) return;
+        const onKey = (e: KeyboardEvent) => {
+            if (e.repeat || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+            // Пробел и Enter на кнопке в фокусе — её собственное нажатие (таймер, ▶, «Завершить»).
+            const onButton = e.target instanceof HTMLButtonElement;
+            const resume = paused && (e.key === 'Escape' || (!onButton && (e.key === ' ' || e.key === 'Enter')));
+            const pause = !paused && e.key === 'Escape' && left >= 0;
+            if (!resume && !pause) return;
+            e.preventDefault();
+            togglePause();
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    });
 
     // Сброс прошлого задания — до перехода, а не внутри него: обновления в
     // async-переходе применяются только по его окончании, и старая оценка висела бы всю загрузку.
@@ -311,7 +356,7 @@ export function SessionPlayer({ workspaceId }: { workspaceId: number }) {
             <div className="player__top">
                 {/* Таймер — он же кнопка паузы. До первого задания ставить на паузу нечего, а после конца времени — незачем. */}
                 <button type="button" className={`player__timer${shown < 0 ? ' player__timer--over' : ''}${paused ? ' player__timer--paused' : ''}`}
-                    onClick={togglePause} disabled={endAt == null || shown < 0} aria-pressed={paused} title={paused ? 'Продолжить' : 'Пауза'}
+                    onClick={togglePause} disabled={endAt == null || shown < 0} aria-pressed={paused} title={paused ? 'Продолжить — Esc' : 'Пауза — Esc'}
                     aria-label={`Пауза, ${shown < 0 ? 'сверх времени' : 'осталось'} ${clock(shown)}`}>
                     <span className="player__timer-ic"><i />{PAUSE}{PLAY}</span>{clock(shown)}
                 </button>
@@ -352,6 +397,11 @@ export function SessionPlayer({ workspaceId }: { workspaceId: number }) {
                     </button>
                 )}
             </div>
-            {paused && <div className="player__veil" />}
+            {/* Крупная ▶ посередине — чтобы не целиться в маленький таймер. */}
+            {paused && (
+                <div className="player__veil">
+                    <button type="button" className="player__play" onClick={togglePause} aria-label="Продолжить сессию">{PLAY}</button>
+                </div>
+            )}
     </>);
 }
