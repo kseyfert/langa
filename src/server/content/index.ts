@@ -1,6 +1,6 @@
 import 'server-only';
 import fs from 'node:fs';
-import { getWorkspace, hasTasks, listUnits, listWorkspaces } from '../catalog';
+import { extraTypes, getWorkspace, hasTasks, listUnits, listWorkspaces } from '../catalog';
 import { prompts } from '../tasks/prompt';
 import { typeOf } from '../tasks/registry';
 import { uses } from '../tasks/variety';
@@ -33,8 +33,8 @@ export function callsOf(type: Parameters<typeof typeOf>[0]): { call: 'generate' 
  * без тем (topics: []) промпты генерации не используют {{topic}} — иначе подставилась бы пустая тема.
  * Иначе — ошибка со всеми проблемами сразу: сервер не должен стартовать с битым содержимым.
  *
- * Возвращает предупреждения — о guide юнитов, с которыми задания выйдут однообразнее (guideWarnings);
- * сервер с ними стартует.
+ * Возвращает предупреждения — о guide юнитов, с которыми задания выйдут однообразнее (guideWarnings),
+ * и о значениях units.types не из типов области (typeWarnings); сервер с ними стартует.
  */
 export async function checkContent(): Promise<string[]> {
     const problems: string[] = [];
@@ -72,10 +72,16 @@ export async function checkContent(): Promise<string[]> {
                 }
             }
         }
-        warnings.push(...await guideWarnings(ws, settings.types));
+        warnings.push(...await guideWarnings(ws, settings.types), ...await typeWarnings(ws, settings.types));
     }
     if (problems.length) throw new Error(`Содержимое областей с ошибками:\n${problems.map((p) => `- ${p}`).join('\n')}`);
     return warnings;
+}
+
+/** Значения units.types, которых нет среди типов области: планировщик и ▶ их игнорируют — скорее всего, опечатка. */
+async function typeWarnings(ws: { id: number; name: string }, types: WorkspaceSettings['types']): Promise<string[]> {
+    return (await listUnits(ws.id)).flatMap((u) =>
+        extraTypes(types, u.types).map((t) => `${ws.name}: юнит ${u.number ?? '—'} (${u.id}) — тип ${t} не из типов области`));
 }
 
 /**

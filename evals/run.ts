@@ -15,7 +15,9 @@ import { LangfuseClient, type Evaluation, type ExperimentItemResult } from '@lan
 import { LangfuseSpanProcessor } from '@langfuse/otel';
 import { NodeSDK } from '@opentelemetry/sdk-node';
 import { parse } from 'yaml';
-import { getUnits, listUnits, listWorkspaces } from '../src/server/catalog';
+import { getUnits, listUnits, listWorkspaces, unitTypes } from '../src/server/catalog';
+import { readSettings } from '../src/server/content/settings';
+import type { ExerciseType } from '../src/server/exercises/types';
 import * as choiceGenerate from './choice-generate';
 import * as freeGenerate from './free-generate';
 import * as freeGrade from './free-grade';
@@ -68,9 +70,13 @@ async function readCases(s: Suite, area: string, suite: string): Promise<CaseFil
     const ids = new Set(cases.map((c) => c.id));
     if (ids.size !== cases.length) throw new Error(`${file}: повторяются id случаев`);
     const units = await getUnits([...new Set(cases.map((c) => c.unit_id))]);
+    const type = suite.split('-')[0] as ExerciseType;   // набор — <тип>-<вид>
+    const { types } = readSettings(area);
     for (const c of cases) {
         const u = units.find((x) => x.id === c.unit_id);
         if (!u || u.workspaceId !== ws.id) throw new Error(`${file}: юнит ${c.unit_id} (${c.id}) не из области ${area}`);
+        // Тип набора не дан юниту (units.types) — случай неверный: приложение такого задания не составит.
+        if (!unitTypes(types, u.types).includes(type)) throw new Error(`${file}: юнит ${c.unit_id} (${c.id}) без типа ${type} (units.types)`);
     }
     return { workspace_id: ws.id, cases };
 }

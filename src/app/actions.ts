@@ -16,14 +16,17 @@ function fail(e: unknown, what: string): { ok: false; error: string } {
     return { ok: false, error: `${what}: ${e instanceof Error ? e.message : String(e)}` };
 }
 
-/** Задание по юниту: заданного типа или, если тип не задан или его нет в области, случайного типа области. */
+/** Задание по юниту: заданного типа или, если тип не задан, случайного из типов юнита. Типа не из них — отказ. */
 export async function startExercise(unitId: number, type: string | null = null): Promise<Result<{ exercise: tasks.ExerciseView }>> {
     try {
         const unit = await catalog.getUnit(unitId);
         if (!catalog.hasTasks(unit)) return { ok: false, error: 'По этому юниту заданий нет: guide пуст' };
-        const { types } = await workspaceContent(unit.workspaceId);
-        if (!types.length) return { ok: false, error: 'В этой области заданий пока нет: типы не подключены' };
-        const chosen = types.find((t) => t === type) ?? types[Math.floor(Math.random() * types.length)];
+        const area = (await workspaceContent(unit.workspaceId)).types;
+        if (!area.length) return { ok: false, error: 'В этой области заданий пока нет: типы не подключены' };
+        const types = catalog.unitTypes(area, unit.types);
+        if (!types.length) return { ok: false, error: 'По этому юниту заданий нет: ни одного типа области' };
+        if (type && !types.includes(type as (typeof types)[number])) return { ok: false, error: `У этого юнита нет заданий типа ${type}` };
+        const chosen = (type as (typeof types)[number] | null) ?? types[Math.floor(Math.random() * types.length)];
         return { ok: true, exercise: await tasks.get(unitId, chosen) };
     } catch (e) {
         return fail(e, 'Не получилось составить задание');

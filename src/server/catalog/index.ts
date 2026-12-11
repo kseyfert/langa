@@ -3,6 +3,8 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
 import { db } from '../db/client';
 import { units, workspaces } from '../db/schema';
 
+export { extraTypes, unitTypes } from './unitTypes';
+
 /** key — папка content/<key>/ с промптами, evals и настройками области. */
 export type Workspace = { id: number; key: string; name: string };
 
@@ -21,6 +23,8 @@ export type Unit = {
     guide: string;
     article: string;
     buildsOn: number[];
+    /** Типы заданий юнита из типов области; пусто — все. Применять через unitTypes. */
+    types: string[];
     reviewed: boolean;
     started: boolean;
     excludeAsSide: boolean;

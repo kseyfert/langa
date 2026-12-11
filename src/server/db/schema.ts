@@ -37,6 +37,8 @@ export const units = pgTable(
         // Статья для человека (как произносить, видео, звук); guide — для промптов. На hasTasks не влияет.
         article: text('article').notNull().default(''),
         buildsOn: bigint('builds_on', { mode: 'number' }).array().notNull().default(sql`'{}'`),
+        // Типы заданий юнита из типов области; пусто — все типы области (catalog-spec.md §3).
+        types: text('types').array().notNull().default(sql`'{}'`),
         reviewed: boolean('reviewed').notNull().default(false),
         // Взят ли юнит в работу.
         started: boolean('started').notNull().default(false),

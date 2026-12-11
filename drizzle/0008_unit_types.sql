@@ -1,0 +1,1 @@
+ALTER TABLE "units" ADD COLUMN "types" text[] DEFAULT '{}' NOT NULL;

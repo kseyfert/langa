@@ -1,10 +1,12 @@
 // Планировщик — specs/planner.md. Чистая функция без сети и базы: на входе
 // юниты, задания и попытки как они лежат в базе, на выходе — одно следующее задание.
+import { unitTypes } from '../catalog/unitTypes';
 import type { Evaluation, ExerciseType } from '../exercises/types';
 import { evidenceOf } from './evidence';
 import { dueAt, interval, isDue, level, replay, type Config, type Evidence, type UnitState } from './model';
 
-// Типы и пороги между ними (§4) — из конфига области (c.TYPES, content/<key>/workspace.yaml).
+// Типы и пороги между ними (§4) — из конфига области (c.TYPES, content/<key>/workspace.yaml),
+// урезанные типами юнита (units.types, §2). Функции ступеней получают конфиг с лестницей юнита — unitConfig.
 export const PLANNER_CONFIG = {
     /** Варианты таймера, минуты. На выбор заданий не влияют — только интерфейс. */
     SESSION_OPTIONS: [5, 10, 15, 20, 30] as const,
@@ -16,7 +18,8 @@ export const PLANNER_CONFIG = {
 };
 export type PlannerConfig = typeof PLANNER_CONFIG;
 
-export type PlannerUnit = { id: number; position: number; started: boolean };
+/** types — units.types: пусто или нет поля — все типы области. */
+export type PlannerUnit = { id: number; position: number; started: boolean; types?: readonly string[] };
 export type PlannerExercise = { id: number; unitId: number; type: ExerciseType; createdAt: number };
 export type PlannerAttempt = { exerciseId: number; at: number; evaluation: Evaluation };
 
@@ -27,9 +30,23 @@ export type Plan = { unitId: number; type: ExerciseType; tier: Tier };
 
 const DAY_MS = 86_400_000;
 
-/** Ступени лестницы, доступные при освоении M, снизу вверх: по ступени на значение fromM, группа — одна ступень. */
+/**
+ * Конфиг с лестницей юнита: TYPES области в её порядке и с её fromM, урезанные units.types (§2).
+ * Остальные константы — области: модель ученика от типов юнита не зависит. Пустой список — лестница области.
+ */
+export function unitConfig(c: Config, types: readonly string[] = []): Config {
+    if (!types.length) return c;
+    const keep = unitTypes(c.TYPES.map((t) => t.type), types);
+    return { ...c, TYPES: c.TYPES.filter((t) => keep.includes(t.type)) };
+}
+
+/**
+ * Ступени лестницы, доступные при освоении M, снизу вверх: по ступени на значение fromM, группа — одна ступень.
+ * Ни одной с fromM ≤ M (у юнита нет нижних типов области) — нижняя ступень юнита (§4).
+ */
 function stepsUpTo(M: number, c: Config): number[] {
-    return [...new Set(c.TYPES.filter((t) => M >= t.fromM).map((t) => t.fromM))];
+    const steps = [...new Set(c.TYPES.filter((t) => M >= t.fromM).map((t) => t.fromM))];
+    return steps.length ? steps : [c.TYPES[0].fromM];
 }
 
 /**
@@ -43,8 +60,8 @@ function typeAt(fromM: number, c: Config, shown: readonly { type: ExerciseType; 
 }
 
 /**
- * Тип по освоению без забывания на верхней ступени: последний порог fromM области, не выше M
- * (типы идут по нарастанию сложности). Без случайности.
+ * Тип по освоению без забывания на верхней ступени: последний порог fromM лестницы c (области или
+ * юнита — unitConfig), не выше M (типы идут по нарастанию сложности). Без случайности.
  */
 export function typeFor(M: number, c: Config, shown: readonly { type: ExerciseType; createdAt: number }[] = []): ExerciseType {
     return typeAt(stepsUpTo(M, c).at(-1)!, c, shown);
@@ -117,7 +134,7 @@ export function stepRng(unitId: number, shownCount: number): () => number {
 }
 
 /**
- * Следующее задание: юнит и тип. null — начатых юнитов нет или у области нет типов. c — конфиг области.
+ * Следующее задание: юнит и тип. null — начатых юнитов с типами нет или у области нет типов. c — конфиг области.
  * rng — только для ступени в «Закреплении»; не задан — stepRng по выбранному юниту. Тесты подставляют свой.
  */
 export function nextExercise(
@@ -129,11 +146,16 @@ export function nextExercise(
     rng?: () => number,
     pc: PlannerConfig = PLANNER_CONFIG,
 ): Plan | null {
-    const candidates = units.filter((u) => u.started);
-    if (!candidates.length || !c.TYPES.length) return null;
+    const started = units.filter((u) => u.started);
+    if (!started.length || !c.TYPES.length) return null;
+    // Юнит без типов после фильтра (§2) — не кандидат, но остаётся начатым для побочных свидетельств:
+    // так же его считает рейтинг (learner/index.ts, startedCheck).
+    const configs = new Map(started.map((u) => [u.id, unitConfig(c, u.types)]));
+    const candidates = started.filter((u) => configs.get(u.id)!.TYPES.length);
+    if (!candidates.length) return null;
 
     const exById = new Map(exercises.map((e) => [e.id, e]));
-    const startedIds = new Set(candidates.map((u) => u.id));
+    const startedIds = new Set(started.map((u) => u.id));
     const isStarted = (id: number) => startedIds.has(id);
     const attempted = new Set<number>();
     const histories = new Map<number, Evidence[]>();
@@ -169,8 +191,9 @@ export function nextExercise(
     // Ступень легче верхней — только в «Закреплении»: в остальных уровнях задание двигает лестницу,
     // а день в срок, обслуженный gap/choice, выше EASY_MAX_STAGE не поднимает.
     const shown = exercises.filter((e) => e.unitId === best.u.id);
+    const uc = configs.get(best.u.id)!;
     const step = tier === 'consolidate'
-        ? consolidateStep(best.state.M, c, rng ?? stepRng(best.u.id, shown.length), pc.LOWER_TYPE_DECAY)
-        : stepsUpTo(best.state.M, c).at(-1)!;
-    return { unitId: best.u.id, type: typeAt(step, c, shown), tier };
+        ? consolidateStep(best.state.M, uc, rng ?? stepRng(best.u.id, shown.length), pc.LOWER_TYPE_DECAY)
+        : stepsUpTo(best.state.M, uc).at(-1)!;
+    return { unitId: best.u.id, type: typeAt(step, uc, shown), tier };
 }

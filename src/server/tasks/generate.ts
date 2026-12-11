@@ -1,5 +1,5 @@
 import 'server-only';
-import { getUnit } from '../catalog';
+import { getUnit, unitTypes } from '../catalog';
 import { workspaceContent } from '../content';
 import type { ExerciseType } from '../exercises/types';
 import { askJson, MODEL_GENERATE } from './claude';
@@ -21,6 +21,7 @@ export async function generate(type: ExerciseType, unitId: number, opts: Generat
     const [unit, used] = await Promise.all([getUnit(unitId), opts.recent ?? recent(unitId)]);
     const ws = await workspaceContent(unit.workspaceId);
     if (!ws.types.includes(type)) throw new TaskError(`Тип ${type} не подключён к области`);
+    if (!unitTypes(ws.types, unit.types).includes(type)) throw new TaskError(`Тип ${type} не дан юниту ${unit.number ?? unit.id} (units.types)`);
     // Пометка повтора нужна, только когда пунктов в задании больше одного: иначе повторов не бывает.
     const p = prompts<'generate' | 'focus-repeat'>(ws.key, type, def.items > 1 ? ['generate', 'focus-repeat'] : ['generate']);
     // Тем у области нет — темы нет: в exercises.topic пустая строка, промпты области {{topic}} не используют.

@@ -6,7 +6,7 @@ import { readSettings } from '../content/settings';
 import { learnerConfig } from './config';
 import { evidenceOf } from './evidence';
 import { interval, level, progress, replay, type Evidence } from './model';
-import { consolidateStep, nextExercise, PLANNER_CONFIG, stepRng, typeFor, type PlannerAttempt, type PlannerExercise, type PlannerUnit } from './planner';
+import { consolidateStep, nextExercise, PLANNER_CONFIG, stepRng, typeFor, unitConfig, type PlannerAttempt, type PlannerExercise, type PlannerUnit } from './planner';
 
 // Константы и лестница типов — Grammar In Use: сценарии собраны на её значениях (content/grammar-in-use/workspace.yaml).
 const C = readSettings('grammar-in-use').config;
@@ -17,6 +17,16 @@ const T0 = new Date(2026, 0, 10, 12).getTime();
 
 /** rng для «Закрепления»: 0 — всегда верхняя ступень (вес верхней первый в розыгрыше). */
 const TOP = () => 0;
+
+/**
+ * nextExercise, заодно проверяющий эквивалентность: у всех юнитов types = [] — тот же план, что без поля.
+ * Так все сценарии ниже, собранные до units.types, проверяют, что пустой список ничего не меняет.
+ */
+const next: typeof nextExercise = (units, ...rest) => {
+    const plan = nextExercise(units, ...rest);
+    assert.deepEqual(nextExercise(units.map((u) => ({ ...u, types: [] })), ...rest), plan, 'types = [] изменил план');
+    return plan;
+};
 
 const started = (...ids: number[]): PlannerUnit[] => ids.map((id) => ({ id, position: id, started: true }));
 
@@ -67,7 +77,7 @@ function makeLog() {
 }
 
 test('1: нет начатых юнитов — нет задания', () => {
-    assert.equal(nextExercise([{ id: 5, position: 5, started: false }], [], [], T0, C), null);
+    assert.equal(next([{ id: 5, position: 5, started: false }], [], [], T0, C), null);
 });
 
 test('1а: область без типов — настройки допустимы, задания нет', () => {
@@ -76,7 +86,7 @@ test('1а: область без типов — настройки допуст�
     assert.deepEqual(config.TYPES, []);
     const log = makeLog();
     log.solve(5, 'gap', T0, 1);   // даже с историей по юниту
-    assert.equal(nextExercise(started(5, 6), log.exercises, log.attempts, T0 + DAY, config), null);
+    assert.equal(next(started(5, 6), log.exercises, log.attempts, T0 + DAY, config), null);
     // Непустая лестница проверяется как раньше.
     assert.throws(() => learnerConfig([{ type: 'choice', fromM: 30, difficulty: 30, levelCap: 60, memoryWeight: 0.25, easy: true }]), /fromM/);
 });
@@ -86,7 +96,7 @@ test('2: новые юниты по порядку книги, по одному
     const units = started(7, 5, 6);
     let now = T0;
     for (const expected of [5, 6, 7]) {
-        const plan = nextExercise(units, log.exercises, log.attempts, now, C);
+        const plan = next(units, log.exercises, log.attempts, now, C);
         assert.deepEqual(plan, { unitId: expected, type: 'gap', tier: 'new' });
         log.solve(plan!.unitId, plan!.type, now, 1);
         now += 2 * 60_000;
@@ -96,7 +106,7 @@ test('2: новые юниты по порядку книги, по одному
 test('3: единственный кандидат идёт снова, тип по освоению', () => {
     const log = makeLog();
     log.solve(5, 'gap', T0, 1);
-    const plan = nextExercise(started(5), log.exercises, log.attempts, T0 + 5 * 60_000, C);
+    const plan = next(started(5), log.exercises, log.attempts, T0 + 5 * 60_000, C);
     assert.equal(plan?.unitId, 5);
     assert.equal(plan?.type, typeFor(log.state(5).M, C));
 });
@@ -108,11 +118,11 @@ test('4: свежий провал уступает, если он был пос
     log.solve(9, 'translate', T0, 1);
     log.solve(9, 'translate', now - H, 0.2);
     log.solve(8, 'translate', now - 5 * 60_000, 0.2);
-    assert.deepEqual(nextExercise(started(8, 9), log.exercises, log.attempts, now, C), { unitId: 9, type: typeFor(log.state(9).M, C), tier: 'failed' });
+    assert.deepEqual(next(started(8, 9), log.exercises, log.attempts, now, C), { unitId: 9, type: typeFor(log.state(9).M, C), tier: 'failed' });
     log.solve(9, 'gap', now, 1);
-    const next = nextExercise(started(8, 9), log.exercises, log.attempts, now + 5 * 60_000, C);
-    assert.equal(next?.unitId, 8);
-    assert.equal(next?.tier, 'failed');
+    const after = next(started(8, 9), log.exercises, log.attempts, now + 5 * 60_000, C);
+    assert.equal(after?.unitId, 8);
+    assert.equal(after?.tier, 'failed');
 });
 
 test('5: новые юниты раньше просроченных повторений', () => {
@@ -122,12 +132,12 @@ test('5: новые юниты раньше просроченных повто�
     const units = started(1, 2, ...due);
     let now = T0;
     for (const expected of [1, 2]) {
-        const plan = nextExercise(units, log.exercises, log.attempts, now, C);
+        const plan = next(units, log.exercises, log.attempts, now, C);
         assert.deepEqual(plan, { unitId: expected, type: 'gap', tier: 'new' });
         log.solve(expected, 'gap', now, 1);
         now += 2 * 60_000;
     }
-    const plan = nextExercise(units, log.exercises, log.attempts, now, C);
+    const plan = next(units, log.exercises, log.attempts, now, C);
     assert.equal(plan?.tier, 'due');
     assert.ok(due.includes(plan!.unitId));
 });
@@ -143,7 +153,7 @@ test('6: порядок повторений — по относительной
     const now = T0 + 62 * DAY;
     assert.equal(interval(log.state(1), C), 1);
     assert.equal(interval(log.state(2), C), 30);
-    const plan = nextExercise(started(1, 2, 3), log.exercises, log.attempts, now, C);
+    const plan = next(started(1, 2, 3), log.exercises, log.attempts, now, C);
     assert.equal(plan?.unitId, 1);
     assert.equal(plan?.tier, 'due');
 });
@@ -161,7 +171,7 @@ test('18: «Закрепление» — по уровню, а не по про�
     assert.equal(interval(log.state(2), C), 14);
     assert.ok(progress(log.state(1), now, C) < progress(log.state(2), now, C), 'по прогрессу первым был бы юнит 1');
     assert.ok(level(log.state(2), now, C) < level(log.state(1), now, C));
-    const plan = nextExercise(started(1, 2, 3), log.exercises, log.attempts, now, C, TOP);
+    const plan = next(started(1, 2, 3), log.exercises, log.attempts, now, C, TOP);
     assert.equal(plan?.tier, 'consolidate');
     assert.equal(plan?.unitId, 2);
 });
@@ -171,7 +181,7 @@ test('7: побочная ошибка не делает юнит кандида
     log.solve(6, 'gap', T0, 1);
     log.solve(5, 'free', T0 + H, 0.9, [{ unit: 3, r: 0.2 }]);
     const units = [...started(5, 6), { id: 3, position: 3, started: false }];
-    const plan = nextExercise(units, log.exercises, log.attempts, T0 + 2 * H, C);
+    const plan = next(units, log.exercises, log.attempts, T0 + 2 * H, C);
     assert.equal(plan?.unitId, 6);
 });
 
@@ -179,7 +189,7 @@ test('8: побочная ошибка ставит начатый юнит на
     const log = makeLog();
     log.solve(4, 'gap', T0, 1);
     log.solve(19, 'free', T0 + H, 0.9, [{ unit: 4, r: 0.2 }]);
-    const plan = nextExercise(started(4, 19), log.exercises, log.attempts, T0 + 2 * H, C);
+    const plan = next(started(4, 19), log.exercises, log.attempts, T0 + 2 * H, C);
     assert.equal(plan?.unitId, 4);
     assert.equal(plan?.tier, 'failed');
 });
@@ -190,7 +200,7 @@ test('9: «верно, но без конструкции» провал не с
     log.solve(1, 'translate', T0 + H, 0.2);
     log.nonTarget(1, 'translate', T0 + 2 * H);
     log.show(2, 'gap', T0 + 3 * H);   // последним был другой юнит
-    const plan = nextExercise(started(1, 2), log.exercises, log.attempts, T0 + 4 * H, C);
+    const plan = next(started(1, 2), log.exercises, log.attempts, T0 + 4 * H, C);
     assert.equal(plan?.unitId, 1);
     assert.equal(plan?.tier, 'failed');
 });
@@ -198,7 +208,7 @@ test('9: «верно, но без конструкции» провал не с
 test('10: пропущенное задание — следующим другой юнит', () => {
     const log = makeLog();
     log.show(12, 'gap', T0);
-    const plan = nextExercise(started(12, 13), log.exercises, log.attempts, T0 + 60_000, C);
+    const plan = next(started(12, 13), log.exercises, log.attempts, T0 + 60_000, C);
     assert.equal(plan?.unitId, 13);
 });
 
@@ -209,10 +219,10 @@ test('11: освоение перешло 30 после удачного gap —
     const log = makeLog();
     log.solve(5, 'gap', T0, 1);
     assert.ok(log.state(5).M < 30);
-    assert.equal(nextExercise(started(5), log.exercises, log.attempts, T0 + H, C, TOP)?.type, 'gap');
+    assert.equal(next(started(5), log.exercises, log.attempts, T0 + H, C, TOP)?.type, 'gap');
     log.solve(5, 'gap', T0 + H, 1);
     assert.ok(log.state(5).M >= 30);
-    assert.equal(nextExercise(started(5), log.exercises, log.attempts, T0 + 2 * H, C, TOP)?.type, 'choice');
+    assert.equal(next(started(5), log.exercises, log.attempts, T0 + 2 * H, C, TOP)?.type, 'choice');
 });
 
 // При difficulty 70 у группы translate/free провал на M ~60 ожидаем (p ≈ 0.3) и стоит мало:
@@ -227,7 +237,7 @@ test('12: полностью проваленный translate опускает �
     log.solve(5, 'translate', T0 + 13 * DAY, 0);
     const after = log.state(5).M;
     assert.ok(after >= 42 && after < 55, `M после провала ${after}`);
-    assert.equal(nextExercise(started(5), log.exercises, log.attempts, T0 + 13 * DAY + H, C)?.type, 'rephrase');
+    assert.equal(next(started(5), log.exercises, log.attempts, T0 + 13 * DAY + H, C)?.type, 'rephrase');
 });
 
 test('типы — только из области: тип вне её types не выдаётся, порядок и пороги — её', () => {
@@ -240,7 +250,7 @@ test('типы — только из области: тип вне её types н
     assert.equal(typeFor(95, c), 'free');
     const log = makeLog();
     log.solve(5, 'gap', T0, 1);
-    assert.ok(['gap', 'free'].includes(nextExercise(started(5), log.exercises, log.attempts, T0 + H, c)!.type));
+    assert.ok(['gap', 'free'].includes(next(started(5), log.exercises, log.attempts, T0 + H, c)!.type));
 });
 
 test('настройки области вне диапазонов rating-model.md §0 — ошибка', () => {
@@ -275,7 +285,7 @@ test('nextExercise чередует группу: free → translate → free', 
     const seq: string[] = ['free'];
     for (let k = 1; k <= 2; k++) {
         const at = T0 + (13 + k * 15) * DAY;
-        const type = nextExercise(started(5), log.exercises, log.attempts, at, C, TOP)!.type;
+        const type = next(started(5), log.exercises, log.attempts, at, C, TOP)!.type;
         seq.push(type);
         log.solve(5, type, at + H, 1);
     }
@@ -308,7 +318,7 @@ const fixed = (r: number) => () => r;
 test('«Закрепление»: ступень по весам — группа, rephrase, choice, gap', () => {
     const log = highUnit();
     const at = T0 + 13 * DAY + 2 * H;   // только что решён, срок не пришёл
-    const plan = (r: number) => nextExercise(started(5), log.exercises, log.attempts, at, C, fixed(r))!;
+    const plan = (r: number) => next(started(5), log.exercises, log.attempts, at, C, fixed(r))!;
     assert.equal(plan(0).tier, 'consolidate');
     // Границы долей: группа < 1/1.624 ≈ 0.616, rephrase < 1.4/1.624 ≈ 0.862, choice < 1.56/1.624 ≈ 0.961.
     assert.equal(plan(0.6).type, 'translate');   // группа; free был последним — значит translate
@@ -326,7 +336,7 @@ test('«Закрепление»: доли ступеней — 62 / 25 / 10 / 4
     const n = 1000;
     const counts: Record<string, number> = {};
     for (let i = 0; i < n; i++) {
-        const t = nextExercise(started(5), log.exercises, log.attempts, at, C, fixed((i + 0.5) / n))!.type;
+        const t = next(started(5), log.exercises, log.attempts, at, C, fixed((i + 0.5) / n))!.type;
         counts[t] = (counts[t] ?? 0) + 1;
     }
     assert.deepEqual(
@@ -338,9 +348,9 @@ test('«Закрепление»: доли ступеней — 62 / 25 / 10 / 4
 test('«Закрепление»: внутри выпавшей группы тип чередуется как раньше', () => {
     const log = highUnit();
     const at = T0 + 13 * DAY + 2 * H;
-    assert.equal(nextExercise(started(5), log.exercises, log.attempts, at, C, TOP)!.type, 'translate');
+    assert.equal(next(started(5), log.exercises, log.attempts, at, C, TOP)!.type, 'translate');
     log.solve(5, 'translate', at, 1);
-    assert.equal(nextExercise(started(5), log.exercises, log.attempts, at + 2 * H, C, TOP)!.type, 'free');
+    assert.equal(next(started(5), log.exercises, log.attempts, at + 2 * H, C, TOP)!.type, 'free');
 });
 
 test('«Новый», «Провален», «Повторение» — всегда верхняя ступень', () => {
@@ -348,19 +358,19 @@ test('«Новый», «Провален», «Повторение» — все�
     // Повторение: срок пришёл.
     const due = highUnit();
     const dueAt = T0 + 60 * DAY;
-    const p1 = nextExercise(started(5), due.exercises, due.attempts, dueAt, C, LOWEST)!;
+    const p1 = next(started(5), due.exercises, due.attempts, dueAt, C, LOWEST)!;
     assert.equal(p1.tier, 'due');
     assert.equal(p1.type, 'translate');
     // Провален: полный провал translate — верхняя ступень по текущему M, а не нижняя из розыгрыша.
     const failed = highUnit();
     failed.solve(5, 'translate', T0 + 13 * DAY + H, 0);
-    const p2 = nextExercise(started(5), failed.exercises, failed.attempts, T0 + 13 * DAY + 3 * H, C, LOWEST)!;
+    const p2 = next(started(5), failed.exercises, failed.attempts, T0 + 13 * DAY + 3 * H, C, LOWEST)!;
     assert.equal(p2.tier, 'failed');
     assert.equal(p2.type, typeFor(failed.state(5).M, C, failed.exercises));
     assert.notEqual(p2.type, 'gap');
     // Новый: юнит без попыток, M = INITIAL_MASTERY — rng выбор не меняет.
     const fresh = makeLog();
-    const p3 = nextExercise(started(7), fresh.exercises, fresh.attempts, T0, C, LOWEST)!;
+    const p3 = next(started(7), fresh.exercises, fresh.attempts, T0, C, LOWEST)!;
     assert.equal(p3.tier, 'new');
     assert.equal(p3.type, typeFor(C.INITIAL_MASTERY, C));
 });
@@ -370,7 +380,7 @@ test('LOWER_TYPE_DECAY 0 — в «Закреплении» всегда верх
     const at = T0 + 13 * DAY + 2 * H;
     const off = { ...PLANNER_CONFIG, LOWER_TYPE_DECAY: 0 };
     for (const r of [0, 0.5, 0.9, 0.999]) {
-        const plan = nextExercise(started(5), log.exercises, log.attempts, at, C, fixed(r), off)!;
+        const plan = next(started(5), log.exercises, log.attempts, at, C, fixed(r), off)!;
         assert.equal(plan.tier, 'consolidate');
         assert.equal(plan.type, 'translate');
     }
@@ -397,12 +407,74 @@ test('без своего rng одно состояние — один план:
     const at = T0 + 13 * DAY + 2 * H;
     const types = new Set<string>();
     for (let k = 0; k < 40; k++) {
-        const a = nextExercise(started(5), log.exercises, log.attempts, at, C)!;
-        const b = nextExercise(started(5), log.exercises, log.attempts, at + 60_000, C)!;
+        const a = next(started(5), log.exercises, log.attempts, at, C)!;
+        const b = next(started(5), log.exercises, log.attempts, at + 60_000, C)!;
         assert.equal(a.tier, 'consolidate');
         assert.deepEqual(a, b);
         types.add(a.type);
         log.show(5, 'gap', at - H + k);   // показанное и пропущенное задание меняет сид (и не меняет уровень)
     }
     assert.ok(types.size > 1, `за 40 состояний выпал только ${[...types]}`);
+});
+
+// Типы юнита (units.types, planner.md §2): лестница области, урезанная списком юнита.
+const only = (types: string[], ...ids: number[]): PlannerUnit[] => started(...ids).map((u) => ({ ...u, types }));
+
+test('типы юнита: подмножество — выдаются только они, в порядке и с порогами области', () => {
+    const log = highUnit();   // M ≥ 55: по области — группа translate/free
+    const at = T0 + 13 * DAY + 2 * H;
+    for (let i = 0; i < 100; i++) {
+        const t = nextExercise(only(['choice', 'rephrase'], 5), log.exercises, log.attempts, at, C, fixed((i + 0.5) / 100))!.type;
+        assert.ok(['choice', 'rephrase'].includes(t), t);
+    }
+    // Верхняя ступень юнита — rephrase (fromM 42 ≤ M), а не группа области.
+    assert.equal(nextExercise(only(['choice', 'rephrase'], 5), log.exercises, log.attempts, at, C, TOP)!.type, 'rephrase');
+    // Значение не из типов области игнорируется.
+    assert.equal(nextExercise(only(['choice', 'rephrase', 'listen'], 5), log.exercises, log.attempts, at, C, TOP)!.type, 'rephrase');
+});
+
+test('типы юнита: группа, урезанная до одного типа, — этот тип', () => {
+    const log = highUnit();
+    const at = T0 + 13 * DAY + 2 * H;
+    for (const at2 of [at, at + 2 * H]) {
+        assert.equal(nextExercise(only(['gap', 'free'], 5), log.exercises, log.attempts, at2, C, TOP)!.type, 'free');
+        log.solve(5, 'free', at2, 1);   // в группе области следующим был бы translate
+    }
+    assert.equal(typeFor(60, unitConfig(C, ['gap', 'free']), log.exercises), 'free');
+});
+
+test('типы юнита: M ниже всех fromM юнита — его нижняя ступень', () => {
+    const fresh = makeLog();
+    assert.ok(C.INITIAL_MASTERY < 42);
+    const plan = nextExercise(only(['rephrase', 'translate'], 7), fresh.exercises, fresh.attempts, T0, C)!;
+    assert.deepEqual(plan, { unitId: 7, type: 'rephrase', tier: 'new' });
+    assert.equal(typeFor(0, unitConfig(C, ['translate', 'free'])), 'translate');
+    // В «Закреплении» при одной ступени розыгрыша нет — та же нижняя.
+    assert.equal(consolidateStep(10, unitConfig(C, ['rephrase', 'translate']), fixed(0.999), PLANNER_CONFIG.LOWER_TYPE_DECAY), 42);
+});
+
+test('типы юнита: доли «Закрепления» — по ступеням юнита', () => {
+    const log = highUnit();
+    const at = T0 + 13 * DAY + 2 * H;
+    const n = 1000;
+    const counts: Record<string, number> = {};
+    for (let i = 0; i < n; i++) {
+        const t = nextExercise(only(['gap', 'rephrase', 'translate'], 5), log.exercises, log.attempts, at, C, fixed((i + 0.5) / n))!.type;
+        counts[t] = (counts[t] ?? 0) + 1;
+    }
+    // Три ступени, веса 1 / 0.4 / 0.16, сумма 1.56: 64 / 26 / 10%.
+    assert.deepEqual(
+        { translate: counts.translate / n, rephrase: counts.rephrase / n, gap: counts.gap / n },
+        { translate: 0.641, rephrase: 0.256, gap: 0.103 },
+    );
+});
+
+test('типы юнита: юнит без типов после фильтра — не кандидат, но побочные по нему засчитываются', () => {
+    const log = makeLog();
+    log.solve(4, 'gap', T0, 1);
+    log.solve(19, 'free', T0 + H, 0.9, [{ unit: 4, r: 0.2 }]);
+    const units = [...only(['listen'], 4), ...started(19)];
+    // Юнит 4 провален побочной ошибкой, но предлагать по нему нечего — следующим другой.
+    assert.equal(nextExercise(units, log.exercises, log.attempts, T0 + 2 * H, C)?.unitId, 19);
+    assert.equal(nextExercise(only(['listen'], 4), log.exercises, log.attempts, T0 + 2 * H, C), null);
 });

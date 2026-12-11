@@ -203,7 +203,7 @@ export async function planNext(workspaceId: number, now = Date.now()): Promise<P
     const scope = and(ne(exercises.model, 'mock'), eq(units.workspaceId, workspaceId));
     const [{ config }, unitRows, exerciseRows, attemptRows] = await Promise.all([
         workspaceContent(workspaceId),
-        db().select({ id: units.id, position: units.position, started: units.started, guide: units.guide }).from(units).where(eq(units.workspaceId, workspaceId)),
+        db().select({ id: units.id, position: units.position, started: units.started, guide: units.guide, types: units.types }).from(units).where(eq(units.workspaceId, workspaceId)),
         db()
             .select({ id: exercises.id, unitId: exercises.unitId, type: exercises.type, createdAt: exercises.createdAt })
             .from(exercises)
@@ -218,7 +218,7 @@ export async function planNext(workspaceId: number, now = Date.now()): Promise<P
     ]);
     return nextExercise(
         // Юнит без заданий планировщику — как неначатый: предлагать по нему нечего.
-        unitRows.map((u) => ({ id: u.id, position: u.position, started: u.started && hasTasks(u) })),
+        unitRows.map((u) => ({ id: u.id, position: u.position, started: u.started && hasTasks(u), types: u.types })),
         exerciseRows.map((e) => ({ ...e, createdAt: e.createdAt.getTime() })),
         attemptRows.map((a) => ({ ...a, at: a.at.getTime() })),
         now,

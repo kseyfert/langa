@@ -1,6 +1,6 @@
 import { marked } from 'marked';
 import { notFound } from 'next/navigation';
-import { getWorkspace, hasTasks, listUnits, type Unit, type Workspace } from '@/server/catalog';
+import { getWorkspace, hasTasks, listUnits, unitTypes, type Unit, type Workspace } from '@/server/catalog';
 import { renderArticle } from '@/server/catalog/article';
 import { UnitMap } from '@/components/UnitMap';
 import { unitMapSections } from '@/components/unitMapSections';
@@ -119,7 +119,7 @@ export default async function WorkspacePage({ params }: { params: Promise<{ id: 
                                             rating={ratings.get(u.id) ?? null}
                                             started={u.started}
                                             hasTasks={hasTasks(u)}
-                                            types={types}
+                                            types={unitTypes(types, u.types)}
                                         />
                                     ))}
                                 </ul>

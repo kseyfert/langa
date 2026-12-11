@@ -40,7 +40,7 @@ type Props = {
     started: boolean;
     /** false — guide пуст, заданий по юниту нет: ▶ не показывается, в работе — сразу освоен. */
     hasTasks: boolean;
-    /** Типы заданий области (workspace.yaml) — варианты выбора у ▶. */
+    /** Типы заданий юнита — типы области (workspace.yaml), урезанные units.types: варианты выбора у ▶. */
     types: string[];
 };
 
@@ -110,8 +110,8 @@ export function UnitRow({ id: unitId, number, title, summaryRu, articleHtml, gui
                     {title}
                 </button>
                 {/* ▶ и тип — один виджет: тип выезжает из-под ▶ при наведении. Под словом типа —
-                    прозрачный select: список открывается системный, а вид — свой. У области без типов
-                    виджета нет: предложить нечего. */}
+                    прозрачный select: список открывается системный, а вид — свой. Типы — юнита (units.types
+                    внутри типов области); у юнита без типов виджета нет: предложить нечего. */}
                 {hasTasks && types.length > 0 && <span className={`catalog__run${loading ? ' catalog__run--busy' : ''}`}>
                     {loading ? (
                         <span className="icon-btn catalog__play" role="status" aria-label="Составляю задание…"><span className="spinner" /></span>
