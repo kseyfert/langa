@@ -19,12 +19,16 @@ const T0 = new Date(2026, 0, 10, 12).getTime();
 const TOP = () => 0;
 
 /**
- * nextExercise, заодно проверяющий эквивалентность: у всех юнитов types = [] — тот же план, что без поля.
- * Так все сценарии ниже, собранные до units.types, проверяют, что пустой список ничего не меняет.
+ * nextExercise, заодно проверяющий эквивалентность: у всех юнитов types = [] — тот же план, что без поля;
+ * series 1 — тот же план, что у конфига без SERIES (как до серий: правило серии не срабатывает).
+ * Так все сценарии ниже, собранные до units.types и серий, проверяют, что ни то ни другое ничего не меняет.
  */
-const next: typeof nextExercise = (units, ...rest) => {
-    const plan = nextExercise(units, ...rest);
-    assert.deepEqual(nextExercise(units.map((u) => ({ ...u, types: [] })), ...rest), plan, 'types = [] изменил план');
+const next: typeof nextExercise = (units, exercises, attempts, now, c, ...rest) => {
+    assert.equal(c.SERIES, 1, 'сценарии собраны на series 1');
+    const plan = nextExercise(units, exercises, attempts, now, c, ...rest);
+    assert.deepEqual(nextExercise(units.map((u) => ({ ...u, types: [] })), exercises, attempts, now, c, ...rest), plan, 'types = [] изменил план');
+    const { SERIES: _, ...noSeries } = c;
+    assert.deepEqual(nextExercise(units, exercises, attempts, now, noSeries as typeof c, ...rest), plan, 'series 1 изменил план');
     return plan;
 };
 
@@ -97,7 +101,7 @@ test('2: новые юниты по порядку книги, по одному
     let now = T0;
     for (const expected of [5, 6, 7]) {
         const plan = next(units, log.exercises, log.attempts, now, C);
-        assert.deepEqual(plan, { unitId: expected, type: 'gap', tier: 'new' });
+        assert.deepEqual(plan, { unitId: expected, type: 'gap', tier: 'new', firstToday: true });
         log.solve(plan!.unitId, plan!.type, now, 1);
         now += 2 * 60_000;
     }
@@ -118,7 +122,7 @@ test('4: свежий провал уступает, если он был пос
     log.solve(9, 'translate', T0, 1);
     log.solve(9, 'translate', now - H, 0.2);
     log.solve(8, 'translate', now - 5 * 60_000, 0.2);
-    assert.deepEqual(next(started(8, 9), log.exercises, log.attempts, now, C), { unitId: 9, type: typeFor(log.state(9).M, C), tier: 'failed' });
+    assert.deepEqual(next(started(8, 9), log.exercises, log.attempts, now, C), { unitId: 9, type: typeFor(log.state(9).M, C), tier: 'failed', firstToday: false });
     log.solve(9, 'gap', now, 1);
     const after = next(started(8, 9), log.exercises, log.attempts, now + 5 * 60_000, C);
     assert.equal(after?.unitId, 8);
@@ -133,7 +137,7 @@ test('5: новые юниты раньше просроченных повто�
     let now = T0;
     for (const expected of [1, 2]) {
         const plan = next(units, log.exercises, log.attempts, now, C);
-        assert.deepEqual(plan, { unitId: expected, type: 'gap', tier: 'new' });
+        assert.deepEqual(plan, { unitId: expected, type: 'gap', tier: 'new', firstToday: true });
         log.solve(expected, 'gap', now, 1);
         now += 2 * 60_000;
     }
@@ -449,7 +453,7 @@ test('типы юнита: M ниже всех fromM юнита — его ни�
     const fresh = makeLog();
     assert.ok(C.INITIAL_MASTERY < 42);
     const plan = nextExercise(only(['rephrase', 'translate'], 7), fresh.exercises, fresh.attempts, T0, C)!;
-    assert.deepEqual(plan, { unitId: 7, type: 'rephrase', tier: 'new' });
+    assert.deepEqual(plan, { unitId: 7, type: 'rephrase', tier: 'new', firstToday: true });
     assert.equal(typeFor(0, unitConfig(C, ['translate', 'free'])), 'translate');
     // В «Закреплении» при одной ступени розыгрыша нет — та же нижняя.
     assert.equal(consolidateStep(10, unitConfig(C, ['rephrase', 'translate']), fixed(0.999), PLANNER_CONFIG.LOWER_TYPE_DECAY), 42);
@@ -479,4 +483,81 @@ test('типы юнита: юнит без типов после фильтра 
     // Юнит 4 провален побочной ошибкой, но предлагать по нему нечего — следующим другой.
     assert.equal(nextExercise(units, log.exercises, log.attempts, T0 + 2 * H, C)?.unitId, 19);
     assert.equal(nextExercise(only(['listen'], 4), log.exercises, log.attempts, T0 + 2 * H, C), null);
+});
+
+// Серия (planner.md §2). Сценарии — на конфиге grammar-in-use с series 2/3: правило от области не зависит.
+const S2 = { ...C, SERIES: 2 };
+
+test('серия 2: X, X, затем другой юнит; firstToday — только у первого', () => {
+    const log = makeLog();
+    const units = started(5, 6);
+    let now = T0;
+    const seq: number[] = [];
+    const first: boolean[] = [];
+    for (let i = 0; i < 4; i++) {
+        const plan = nextExercise(units, log.exercises, log.attempts, now, S2)!;
+        seq.push(plan.unitId);
+        first.push(plan.firstToday);
+        log.solve(plan.unitId, plan.type, now, 1);
+        now += 2 * 60_000;
+    }
+    assert.deepEqual(seq, [5, 5, 6, 6]);
+    assert.deepEqual(first, [true, false, true, false]);
+});
+
+test('серия: пропущенное задание считается показанным', () => {
+    const log = makeLog();
+    log.show(5, 'gap', T0);
+    const plan = nextExercise(started(5, 6), log.exercises, log.attempts, T0 + 60_000, S2);
+    assert.equal(plan?.unitId, 5);
+    log.show(5, 'gap', T0 + 60_000);
+    assert.equal(nextExercise(started(5, 6), log.exercises, log.attempts, T0 + 2 * 60_000, S2)?.unitId, 6);
+});
+
+test('серия 3: три подряд, тип — по обычным правилам юнита', () => {
+    const log = makeLog();
+    let now = T0;
+    const seq: number[] = [];
+    for (let i = 0; i < 4; i++) {
+        const plan = nextExercise(started(5, 6), log.exercises, log.attempts, now, { ...C, SERIES: 3 }, TOP)!;
+        assert.equal(plan.type, plan.tier === 'new' ? 'gap' : typeFor(log.state(plan.unitId).M, C));
+        seq.push(plan.unitId);
+        log.solve(plan.unitId, plan.type, now, 1);
+        now += 2 * 60_000;
+    }
+    assert.deepEqual(seq, [5, 5, 5, 6]);
+});
+
+test('серия обрывается на смене дня', () => {
+    const log = makeLog();
+    const units = started(5, 6);
+    // Вчера в 23:00 — задание по 5; сегодня после DAY_START_HOUR серия не продолжается: «без повтора подряд».
+    const evening = new Date(2026, 0, 9, 23).getTime();
+    log.solve(5, 'gap', evening, 1);
+    const morning = new Date(2026, 0, 10, C.DAY_START_HOUR + 1).getTime();
+    const plan = nextExercise(units, log.exercises, log.attempts, morning, S2)!;
+    assert.equal(plan.unitId, 6);
+    // В 02:00 — ещё вчерашний день (DAY_START_HOUR): серия продолжается, и это не первое задание по 5 за день.
+    const night = new Date(2026, 0, 10, 2).getTime();
+    assert.ok(C.DAY_START_HOUR > 2);
+    assert.deepEqual(nextExercise(units, log.exercises, log.attempts, night, S2), { unitId: 5, type: typeFor(log.state(5).M, C), tier: 'consolidate', firstToday: false });
+});
+
+test('серия: юнит, переставший быть кандидатом, её не продолжает', () => {
+    const log = makeLog();
+    log.solve(5, 'gap', T0, 1);
+    const later = T0 + 2 * 60_000;
+    // Снят с работы.
+    assert.equal(nextExercise([{ id: 5, position: 5, started: false }, ...started(6)], log.exercises, log.attempts, later, S2)?.unitId, 6);
+    // Без типов после фильтра (units.types не из области).
+    assert.equal(nextExercise([{ id: 5, position: 5, started: true, types: ['sound'] }, ...started(6)], log.exercises, log.attempts, later, S2)?.unitId, 6);
+});
+
+test('series: workspace.yaml — целое 1–5, по умолчанию 1; у произношения 2', () => {
+    assert.equal(readSettings('grammar-in-use').config.SERIES, 1);
+    assert.equal(readSettings('vocabulary-in-use').config.SERIES, 1);
+    assert.equal(readSettings('pronunciation-in-use').config.SERIES, 2);
+    for (const bad of [0, 6, 1.5, '2']) assert.throws(() => learnerConfig([], {}, bad), /series/);
+    assert.equal(learnerConfig([]).SERIES, 1);
+    assert.throws(() => learnerConfig([], { SERIES: 2 }), /SERIES: такой константы нет/);
 });

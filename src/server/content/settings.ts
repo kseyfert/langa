@@ -27,13 +27,13 @@ export type WorkspaceSettings = {
 /** Настройки области из content/<key>/workspace.yaml; файла нет или значения неверны — ошибка с именем файла. */
 export function readSettings(key: string): WorkspaceSettings {
     const file = contentFile(key, 'workspace.yaml');
-    let raw: { types?: unknown; topics?: unknown; rating?: unknown };
+    let raw: { types?: unknown; topics?: unknown; rating?: unknown; series?: unknown };
     try {
         raw = parse(fs.readFileSync(contentPath(key, 'workspace.yaml'), 'utf8')) ?? {};
     } catch (e) {
         throw new Error(`${file}: ${e instanceof Error ? e.message : String(e)}`);
     }
-    const extra = Object.keys(raw).filter((k) => !['types', 'topics', 'rating'].includes(k));
+    const extra = Object.keys(raw).filter((k) => !['types', 'topics', 'rating', 'series'].includes(k));
     const topics = raw.topics;
     // Пустой список допустим: тема не выбирается, промпты области {{topic}} не используют (checkContent).
     const topicsOk = Array.isArray(topics) && topics.every((t) => typeof t === 'string' && t.trim());
@@ -41,7 +41,7 @@ export function readSettings(key: string): WorkspaceSettings {
     try {
         if (extra.length) throw new Error(`лишние разделы ${extra.join(', ')}`);
         if (!topicsOk) throw new Error('topics: нужен список непустых строк');
-        config = learnerConfig(raw.types, raw.rating);
+        config = learnerConfig(raw.types, raw.rating, raw.series ?? 1);
     } catch (e) {
         throw new Error(`${file}: ${e instanceof Error ? e.message : String(e)}`);
     }

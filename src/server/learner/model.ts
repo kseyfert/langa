@@ -45,6 +45,8 @@ export type Config = RatingConstants & {
   LEVEL_CAP: Record<ExerciseType, number>;
   MEMORY_WEIGHT: Record<ExerciseType, number>;
   EASY_TYPES: ExerciseType[];
+  /** Серия планировщика: сколько заданий подряд за день по одному юниту (planner.md §2). Поле series в workspace.yaml. */
+  SERIES: number;
 };
 
 const DAY_MS = 86_400_000;

@@ -94,16 +94,20 @@ function typeProblems(types: unknown): string[] {
     return out;
 }
 
+/** Диапазон series (rating-model.md §0): дольше серии повторения опаздывают на дни (planner.md §6). */
+const SERIES_RANGE = { min: 1, max: 5 };
+
 /**
  * Конфиг области из её настроек. Значения вне диапазонов rating-model.md §0 — ошибка
- * со списком всех проблем: такой конфиг не должен дойти до модели.
+ * со списком всех проблем: такой конфиг не должен дойти до модели. series — поле workspace.yaml, не rating.
  */
-export function learnerConfig(types: unknown, rating: unknown = {}): Config {
+export function learnerConfig(types: unknown, rating: unknown = {}, series: unknown = 1): Config {
     const r = (rating ?? {}) as Record<string, unknown>;
     const merged = { ...DEFAULTS, ...r };
     const problems = [
         ...(typeof r === 'object' && !Array.isArray(r) ? ratingProblems(r, merged) : ['rating: нужен объект']),
         ...typeProblems(types),
+        ...(inRange(series, SERIES_RANGE.min, SERIES_RANGE.max, true) ? [] : [`series: ${JSON.stringify(series)}, нужно целое ${SERIES_RANGE.min}–${SERIES_RANGE.max}`]),
     ];
     if (problems.length) throw new Error(problems.join('; '));
     const steps = types as TypeStep[];
@@ -115,5 +119,6 @@ export function learnerConfig(types: unknown, rating: unknown = {}): Config {
         LEVEL_CAP: by((t) => t.levelCap),
         MEMORY_WEIGHT: by((t) => t.memoryWeight),
         EASY_TYPES: steps.filter((t) => t.easy).map((t) => t.type),
+        SERIES: series as number,
     };
 }

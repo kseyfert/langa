@@ -162,6 +162,8 @@
 .player__slot:empty { display: none; }
 .player__bottom > :last-child:not(.player__slot) { margin-left: auto; }
 .player__slot + .player__next { margin-left: var(--s-3); }
+/* «Готов» разминки — справа, где «Дальше»: за ней пустой слот, правило :last-child выше её не достаёт. */
+.player__ready { margin-left: auto; }
 .player__skip {
     border: 0; background: none; padding: var(--s-2) var(--s-1); cursor: pointer;
     font: inherit; font-size: var(--t-sm); font-weight: 600; color: var(--ink-soft);

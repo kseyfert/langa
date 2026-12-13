@@ -2,6 +2,7 @@
 
 import { refresh } from 'next/cache';
 import * as catalog from '@/server/catalog';
+import { renderArticle } from '@/server/catalog/article';
 import { workspaceContent } from '@/server/content';
 import type { Exercise } from '@/server/exercises/types';
 import * as learner from '@/server/learner';
@@ -33,13 +34,18 @@ export async function startExercise(unitId: number, type: string | null = null):
     }
 }
 
-/** Следующее задание сессии в рабочей области: юнит и тип выбирает планировщик (specs/planner.md). */
-export async function nextSessionExercise(workspaceId: number): Promise<Result<{ exercise: tasks.ExerciseView; targetName: string }>> {
+/**
+ * Следующее задание сессии в рабочей области: юнит и тип выбирает планировщик (specs/planner.md).
+ * warmupHtml — разминка: статья юнита, если задание по нему первое за сегодня (по базе, любые сессии;
+ * план считает это по тому же логу, что и заготовка prepareNextExercise) и статья не пуста; иначе null.
+ */
+export async function nextSessionExercise(workspaceId: number): Promise<Result<{ exercise: tasks.ExerciseView; targetName: string; warmupHtml: string | null }>> {
     try {
         const plan = await learner.planNext(workspaceId);
         if (!plan) return { ok: false, error: 'Нет юнитов в работе. Отметь юнит в каталоге — наведи на его номер.' };
         const [unit, exercise] = await Promise.all([catalog.getUnit(plan.unitId), tasks.get(plan.unitId, plan.type)]);
-        return { ok: true, exercise, targetName: `${unit.number ?? '—'}. ${unit.title}` };
+        const warmupHtml = plan.firstToday && unit.article.trim() ? renderArticle(unit.article) : null;
+        return { ok: true, exercise, targetName: `${unit.number ?? '—'}. ${unit.title}`, warmupHtml };
     } catch (e) {
         return fail(e, 'Не получилось составить задание');
     }

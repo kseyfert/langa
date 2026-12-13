@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition, type CSSProperties, type ReactNode } from 'react';
 import { domToBlob } from 'modern-screenshot';
+import { Article } from '@/components/Article';
 import { Icon } from '@/components/Icon';
 import { AnyExercise } from '@/components/exercises/AnyExercise';
 import { ActionsSlot } from '@/components/exercises/ExerciseActions';
@@ -27,7 +28,8 @@ const saveMin = (m: number) => {
     try { localStorage.setItem(MIN_KEY, String(m)); } catch { /* без памяти — не страшно */ }
 };
 
-type Current = { exercise: ExerciseView; targetName: string };
+/** warmupHtml — статья юнита для разминки перед заданием (первое по юниту за сегодня); null — без разминки. */
+type Current = { exercise: ExerciseView; targetName: string; warmupHtml: string | null };
 type Summary = Awaited<ReturnType<typeof sessionSummary>>;
 type Mark = 'ok' | 'bad' | 'skip';
 
@@ -83,6 +85,8 @@ export function SessionPlayer({ workspaceId }: { workspaceId: number }) {
     const autoPaused = useRef(false);
     const [over, setOver] = useState(false);
     const [current, setCurrent] = useState<Current | null>(null);
+    // Идёт разминка: вместо задания — статья его юнита и «Готов». Только интерфейс: в базу ничего не пишется.
+    const [warming, setWarming] = useState(false);
     const [done, setDone] = useState<boolean | null>(null);
     const [marks, setMarks] = useState<Mark[]>([]);
     const [error, setError] = useState<string | null>(null);
@@ -204,6 +208,7 @@ export function SessionPlayer({ workspaceId }: { workspaceId: number }) {
     const clear = () => {
         setError(null);
         setCurrent(null);
+        setWarming(false);
         setDone(null);
     };
 
@@ -219,6 +224,7 @@ export function SessionPlayer({ workspaceId }: { workspaceId: number }) {
     const show = (c: Current) => {
         seen.current.push(c.exercise.id);
         setCurrent(c);
+        setWarming(c.warmupHtml != null);
         void prepareNextExercise(workspaceId);
     };
 
@@ -228,7 +234,7 @@ export function SessionPlayer({ workspaceId }: { workspaceId: number }) {
             const res = await nextSessionExercise(workspaceId);
             if (id !== run.current) return;
             if (!res.ok) return setError(res.error);
-            show({ exercise: res.exercise, targetName: res.targetName });
+            show({ exercise: res.exercise, targetName: res.targetName, warmupHtml: res.warmupHtml });
         });
     };
 
@@ -264,10 +270,30 @@ export function SessionPlayer({ workspaceId }: { workspaceId: number }) {
                 resize('close');
                 return setError(res.error);
             }
-            show({ exercise: res.exercise, targetName: res.targetName });
+            show({ exercise: res.exercise, targetName: res.targetName, warmupHtml: res.warmupHtml });
             setEndAt(Date.now() + min * 60_000);
         });
     };
+
+    /** Разминка прочитана — задание; окно — к верху экрана, как при каждом следующем задании. */
+    const ready = () => {
+        setWarming(false);
+        if (box.current) pinToTop(box.current);
+    };
+
+    // «Готов» с клавиатуры — Enter откуда угодно, кроме кнопок и полей (у них Enter свой: виджет YouGlish в статье).
+    // После обработчика паузы: на паузе Enter снимает её, а не завершает разминку.
+    useEffect(() => {
+        if (!warming || paused) return;
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key !== 'Enter' || e.repeat || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+            if (e.target instanceof HTMLElement && e.target.closest('button, input, textarea, select, a, [contenteditable]')) return;
+            e.preventDefault();
+            ready();
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    });
 
     const skip = () => {
         if (current && done == null) setMarks((m) => [...m, 'skip']);
@@ -372,6 +398,11 @@ export function SessionPlayer({ workspaceId }: { workspaceId: number }) {
                     <span className="player__wait" role="status" aria-label="Составляю задание…" />
                 ) : error ? (
                     <p className="error">{error}</p>
+                ) : current && warming ? (
+                    <div className="player__exercise player__warmup">
+                        <p className="player__unit">Разминка · {current.targetName}</p>
+                        <Article html={current.warmupHtml!} />
+                    </div>
                 ) : current && (
                     <div className="player__exercise">
                         <p className="player__unit">{current.targetName}</p>
@@ -384,7 +415,9 @@ export function SessionPlayer({ workspaceId }: { workspaceId: number }) {
             </div>
 
             <div className={`player__bottom${done == null ? '' : done ? ' player__bottom--ok' : ' player__bottom--bad'}`} inert={paused}>
-                {done == null ? (
+                {warming && !loading ? (
+                    <button type="button" className="player__next player__ready" onClick={ready} ref={focusQuietly} title="Готов — Enter">Готов</button>
+                ) : done == null ? (
                     (current || error) && !loading && <button type="button" className="player__skip" onClick={skip}>Пропустить</button>
                 ) : (
                     <b className="player__verdict" role="status">{done ? 'Верно' : 'Не совсем'}</b>

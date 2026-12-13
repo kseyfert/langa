@@ -3,7 +3,7 @@
 import { unitTypes } from '../catalog/unitTypes';
 import type { Evaluation, ExerciseType } from '../exercises/types';
 import { evidenceOf } from './evidence';
-import { dueAt, interval, isDue, level, replay, type Config, type Evidence, type UnitState } from './model';
+import { dayKey, dueAt, interval, isDue, level, replay, type Config, type Evidence, type UnitState } from './model';
 
 // Типы и пороги между ними (§4) — из конфига области (c.TYPES, content/<key>/workspace.yaml),
 // урезанные типами юнита (units.types, §2). Функции ступеней получают конфиг с лестницей юнита — unitConfig.
@@ -26,7 +26,8 @@ export type PlannerAttempt = { exerciseId: number; at: number; evaluation: Evalu
 /** Уровни приоритета §3, в порядке убывания. */
 export const TIERS = ['new', 'failed', 'due', 'consolidate'] as const;
 export type Tier = (typeof TIERS)[number];
-export type Plan = { unitId: number; type: ExerciseType; tier: Tier };
+/** firstToday — заданий по юниту сегодня (день по DAY_START_HOUR) ещё не было: сессия показывает разминку. */
+export type Plan = { unitId: number; type: ExerciseType; tier: Tier; firstToday: boolean };
 
 const DAY_MS = 86_400_000;
 
@@ -170,9 +171,17 @@ export function nextExercise(
         }
     }
 
-    // Без повтора подряд: последнее показанное задание считается, даже если его пропустили.
-    const last = exercises.reduce<PlannerExercise | null>((l, e) => (!l || e.createdAt > l.createdAt ? e : l), null);
-    const pool = last && candidates.length > 1 ? candidates.filter((u) => u.id !== last.unitId) : candidates;
+    // Показанные задания — с новых; пропущенное считается показанным. Сортировка устойчива: при равном времени — порядок лога.
+    const recent = [...exercises].sort((a, b) => b.createdAt - a.createdAt);
+    const last = recent[0] ?? null;
+    const today = dayKey(now, c);
+    const isToday = (e: PlannerExercise) => dayKey(e.createdAt, c) === today;
+    // Серия (§2): последнее задание — сегодня по X, X ещё кандидат и сегодняшних подряд по X меньше SERIES —
+    // снова X, уровень и тип по обычным правилам. Иначе — без повтора подряд.
+    let run = 0;
+    while (last && run < recent.length && recent[run].unitId === last.unitId && isToday(recent[run])) run++;
+    const series = run > 0 && run < c.SERIES ? candidates.find((u) => u.id === last!.unitId) : undefined;
+    const pool = series ? [series] : last && candidates.length > 1 ? candidates.filter((u) => u.id !== last.unitId) : candidates;
 
     const lastShown = new Map<number, number>();
     for (const e of exercises) lastShown.set(e.unitId, Math.max(lastShown.get(e.unitId) ?? -Infinity, e.createdAt));
@@ -195,5 +204,5 @@ export function nextExercise(
     const step = tier === 'consolidate'
         ? consolidateStep(best.state.M, uc, rng ?? stepRng(best.u.id, shown.length), pc.LOWER_TYPE_DECAY)
         : stepsUpTo(best.state.M, uc).at(-1)!;
-    return { unitId: best.u.id, type: typeAt(step, uc, shown), tier };
+    return { unitId: best.u.id, type: typeAt(step, uc, shown), tier, firstToday: !shown.some(isToday) };
 }
