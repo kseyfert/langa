@@ -159,7 +159,8 @@ function Youglish({ YG, items }: { YG: YGApi; items: YouglishItem[] }) {
         const w = new YG.Widget(el.id, {
             components: YOUGLISH_COMPONENTS,
             width: Math.min(YOUGLISH_WIDTH, host.clientWidth),
-            autoStart: 1,
+            // Без автозапуска: статью читают, видео включают сами, когда дошли до него.
+            autoStart: 0,
             ...tokenColors(),
             events: {
                 onFetchDone: (e: { totalResult: number }) => setTotal(e.totalResult),

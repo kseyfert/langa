@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, useTransition, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useTransition, type CSSProperties, type FocusEvent, type ReactNode } from 'react';
 import { domToBlob } from 'modern-screenshot';
 import { Article } from '@/components/Article';
 import { Icon } from '@/components/Icon';
@@ -126,11 +126,16 @@ export function SessionPlayer({ workspaceId }: { workspaceId: number }) {
             setPausedAt(Date.now());
         };
         const onHide = () => document.hidden && pause();
+        // Клик во встроенный плеер (YouGlish, видео статьи) — тоже blur окна, но страница не покинута.
+        // activeElement становится iframe не сразу в обработчике — поэтому проверка на следующем такте.
+        const onBlur = () => setTimeout(() => {
+            if (!(document.activeElement instanceof HTMLIFrameElement)) pause();
+        });
         // blur — переход в другое окно, visibilitychange — во вкладку или свёрнутое окно.
-        window.addEventListener('blur', pause);
+        window.addEventListener('blur', onBlur);
         document.addEventListener('visibilitychange', onHide);
         return () => {
-            window.removeEventListener('blur', pause);
+            window.removeEventListener('blur', onBlur);
             document.removeEventListener('visibilitychange', onHide);
         };
     }, [running, over, endAt]);
@@ -158,6 +163,15 @@ export function SessionPlayer({ workspaceId }: { workspaceId: number }) {
             </button>
         </span>
     );
+
+    // Последний фокус в задании и нижней полосе: слой паузы (inert) снимает его, после паузы он
+    // возвращается на место. Запоминается заранее, а не в миг паузы: клик по таймеру уводит фокус на таймер.
+    const lastFocus = useRef<HTMLElement | null>(null);
+    const rememberFocus = (e: FocusEvent) => { if (e.target instanceof HTMLElement) lastFocus.current = e.target; };
+    useEffect(() => {
+        const el = lastFocus.current;
+        if (!paused && el?.isConnected) focusQuietly(el);
+    }, [paused]);
 
     const togglePause = () => {
         autoPaused.current = false;
@@ -393,7 +407,7 @@ export function SessionPlayer({ workspaceId }: { workspaceId: number }) {
                 <button type="button" className="player__finish" onClick={stop}>Завершить</button>
             </div>
 
-            <div className="player__body" inert={paused}>
+            <div className="player__body" inert={paused} onFocus={rememberFocus}>
                 {loading ? (
                     <span className="player__wait" role="status" aria-label="Составляю задание…" />
                 ) : error ? (
@@ -414,7 +428,7 @@ export function SessionPlayer({ workspaceId }: { workspaceId: number }) {
                 {current && !loading && copyButton}
             </div>
 
-            <div className={`player__bottom${done == null ? '' : done ? ' player__bottom--ok' : ' player__bottom--bad'}`} inert={paused}>
+            <div className={`player__bottom${done == null ? '' : done ? ' player__bottom--ok' : ' player__bottom--bad'}`} inert={paused} onFocus={rememberFocus}>
                 {warming && !loading ? (
                     <button type="button" className="player__next player__ready" onClick={ready} ref={focusQuietly} title="Готов — Enter">Готов</button>
                 ) : done == null ? (
