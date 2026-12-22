@@ -14,6 +14,7 @@ import { BAD_FORMAT, isStr, object, text } from '../tasks/define';
 import { promptSet, type Values } from '../tasks/prompt';
 import { fromEspeak } from '../tasks/britfone';
 import { TaskError } from '../tasks/types';
+import { entryDay } from './journal';
 import { entryKey, speakable, tokenKey } from './normalize';
 import { isSingleWord, sameAs, transcribe, type Transcription } from './pronounce';
 import {
@@ -291,7 +292,9 @@ export function checkEntry(v: unknown, sourceText: string, pick: Pick): NewEntry
     return { ...(entry as Omit<NewEntry, 'examples' | 'audio'>), examples: examples as EntryExample[], audio: audio as EntryAudio[] };
 }
 
-const toEntry = (r: typeof dictionaryEntries.$inferSelect): Entry => ({ ...r, createdAt: r.createdAt.toISOString(), updatedAt: r.updatedAt.toISOString() });
+const toEntry = (r: typeof dictionaryEntries.$inferSelect): Entry => ({
+    ...r, createdAt: r.createdAt.toISOString(), updatedAt: r.updatedAt.toISOString(), day: entryDay(r.createdAt),
+});
 
 /**
  * Записать одну карточку: присланную готовой (проверяется, модель не вызывается) или собранную сейчас
@@ -330,4 +333,25 @@ export async function getEntry(id: number): Promise<Entry | null> {
 export async function recentEntries(limit: number): Promise<Entry[]> {
     const rows = await db().select().from(dictionaryEntries).orderBy(desc(dictionaryEntries.id)).limit(limit);
     return rows.map(toEntry);
+}
+
+/** Все записи, новые первыми: вкладка грузит словарик целиком — записей сотни, не миллионы. */
+export async function allEntries(): Promise<Entry[]> {
+    const rows = await db().select().from(dictionaryEntries).orderBy(desc(dictionaryEntries.id));
+    return rows.map(toEntry);
+}
+
+/** Новый перевод записи: меняется только meaning_ru. Пустой или длиннее 500 — TaskError; записи нет — null. */
+export async function editMeaning(id: number, meaningRu: unknown): Promise<Entry | null> {
+    const ru = isStr(meaningRu) ? meaningRu.trim().replace(/\s+/g, ' ') : '';
+    if (!ru) throw new TaskError('Перевод пустой');
+    if (ru.length > 500) throw new TaskError('Перевод длиннее 500 символов');
+    const [row] = await db().update(dictionaryEntries).set({ meaningRu: ru, updatedAt: new Date() })
+        .where(eq(dictionaryEntries.id, id)).returning();
+    return row ? toEntry(row) : null;
+}
+
+/** Удалить запись. Её уже нет — тоже успех: удаление по уходу со страницы могло дойти дважды. */
+export async function deleteEntry(id: number): Promise<void> {
+    await db().delete(dictionaryEntries).where(eq(dictionaryEntries.id, id));
 }

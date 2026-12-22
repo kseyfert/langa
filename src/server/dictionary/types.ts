@@ -49,4 +49,5 @@ export type NewEntry = {
     promptVersion: string;
 };
 
-export type Entry = NewEntry & { id: number; createdAt: string; updatedAt: string };
+/** Запись из базы. day — день создания по часовому поясу сервера и DAY_START_HOUR (journal.ts, entryDay). */
+export type Entry = NewEntry & { id: number; createdAt: string; updatedAt: string; day: string };

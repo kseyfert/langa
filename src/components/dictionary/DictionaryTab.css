@@ -1,0 +1,177 @@
+/* Вкладка «Словарик» (design.md, «Словарик») — часть исключения словарика: капсулы, белые блоки журнала
+   и карточки, цвета маркера по типу, своё движение. Карточка записи — классы виджета (Dictionary.css). */
+
+.dtab button, .dtab input {
+    transition: background-color 200ms ease, color 200ms ease, border-color 200ms ease, opacity 200ms ease, transform 120ms ease;
+}
+.dtab button:active:not(:disabled) { transform: scale(0.97); }
+
+/* ── Шапка: заголовок, число, вид, поиск ── */
+.dtab__head { display: flex; flex-direction: column; gap: 2px; }
+.dtab__count { margin: 0; font-size: var(--t-xs); color: var(--ink-soft); }
+.dtab__tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3); }
+
+/* Переключатель видов: дорожка на глубокой бумаге, выбранный — белая капсула. */
+.dtab-views { display: flex; padding: var(--s-1); border-radius: var(--radius-pill); background: var(--paper-deep); }
+.dtab-views__opt {
+    display: flex; align-items: center; gap: var(--s-2);
+    min-height: var(--s-6); padding: 0 var(--s-4) 0 var(--s-3);
+    border: 0; border-radius: var(--radius-pill); background: transparent; cursor: pointer;
+    font: inherit; font-size: var(--t-sm); font-weight: 500; color: var(--ink-soft);
+}
+.dtab-views__opt svg { width: 15px; height: 15px; }
+.dtab-views__opt:hover:not(.dtab-views__opt--on) { color: var(--ink); }
+.dtab-views__opt--on { background: var(--paper-lift); color: var(--ink); }
+@media (max-width: 699.98px) { .dtab-views__opt--cards { display: none; } }
+
+/* Поиск — капсула на белом; 16px: iOS приближает страницу при фокусе на поле мельче. */
+.dtab__search {
+    flex: 0 1 260px; min-width: 180px; min-height: var(--s-6); padding: 0 var(--s-4);
+    border: 0; border-radius: var(--radius-pill); background: var(--paper-lift);
+    font: inherit; font-size: var(--t-md); color: var(--ink);
+}
+.dtab__search::placeholder { color: var(--ink-soft); }
+.dtab__search:focus-visible { outline-offset: 0; }
+/* На телефоне — своей строкой во всю ширину. */
+@media (max-width: 699.98px) { .dtab__search { flex: 1 1 100%; } }
+
+.dtab__empty { margin: 0; padding: var(--s-4) 0; color: var(--ink-soft); }
+
+/* ── Движение: смена вида проявляется; строки входят по высоте (кроме вставок от поиска и смены вида —
+   там их сотни, .dtab--anim снят). Уход строк — .dict-pres--leave из Dictionary.css. */
+.dtab__view { transition: opacity 200ms ease; }
+@starting-style { .dtab--live .dtab__view { opacity: 0; } }
+@starting-style { .dtab--anim .dict-pres { grid-template-rows: 0fr; opacity: 0; } }
+
+/* Раскрытие строки — по высоте, без сдвигов; прерванное продолжается с места. */
+.dtab-fold {
+    display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden;
+    transition: grid-template-rows 320ms cubic-bezier(0.2, 0, 0, 1), opacity 200ms ease, visibility 0s 320ms;
+}
+.dtab-fold--open {
+    grid-template-rows: 1fr; opacity: 1; visibility: visible;
+    transition: grid-template-rows 320ms cubic-bezier(0.2, 0, 0, 1), opacity 200ms ease, visibility 0s;
+}
+.dtab-fold__clip { min-height: 0; overflow: hidden; }
+
+/* ── Общее у строк ── */
+.dtab-dot { width: 10px; height: 10px; border-radius: var(--radius); background: var(--m); }
+.dtab-play {
+    flex: none; width: var(--s-6); height: var(--s-6); padding: 0; border: 0; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    background: transparent; color: var(--speak); cursor: pointer;
+}
+.dtab-play:hover:not(:disabled) { background: var(--paper-deep); }
+.dtab-play:disabled { opacity: 0.35; cursor: default; }
+.dtab-play .dict-play { width: 14px; height: 14px; }
+.dtab-act {
+    min-height: var(--s-6); padding: 0; border: 0; background: transparent; cursor: pointer;
+    font: inherit; font-size: var(--t-sm); font-weight: 600; color: var(--speak);
+}
+.dtab-act--warn { font-weight: 500; color: var(--warn); }
+.dtab-gone { display: flex; align-items: center; gap: var(--s-3); margin: 0; padding: var(--s-1) var(--s-3); font-size: var(--t-sm); color: var(--ink-soft); }
+.dtab-gone__token { color: var(--ink); font-weight: 600; }
+.dtab-row__error { padding: 0 var(--s-3) var(--s-2); font-size: var(--t-xs); }
+
+/* ── Таблица ── */
+/* Колонки — одной сеткой у заголовка и строк: цвет, слово, перевод, тип, дата; ▶ — отдельно справа. */
+.dtab-table__cols {
+    flex: 1; min-width: 0;
+    display: grid; grid-template-columns: 10px minmax(0, 11fr) minmax(0, 10fr) 7.5rem 4.5rem;
+    align-items: center; column-gap: var(--s-3);
+}
+.dtab-table__head { display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-3); font-size: var(--t-xs); color: var(--ink-soft); }
+.dtab-table__sort {
+    justify-self: start; min-height: var(--s-6); padding: 0; border: 0; background: transparent; cursor: pointer;
+    font: inherit; color: var(--ink-soft);
+}
+.dtab-table__sort--on { color: var(--ink); font-weight: 600; }
+.dtab-row { border-top: var(--line); }
+.dtab-row:hover { background: var(--paper-deep); }
+/* Открытая — белая: на ней лежит карточка. Держится и при наведении. */
+.dtab-row--open, .dtab-row--open:hover { background: var(--paper-lift); }
+.dtab-row__line { display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-3); }
+.dtab-row__head {
+    min-height: 48px; padding: var(--s-2) 0; border: 0; background: transparent; cursor: pointer;
+    font: inherit; text-align: left; color: var(--ink);
+}
+.dtab-row__token { font-size: var(--t-md); font-weight: 600; overflow-wrap: anywhere; }
+.dtab-row__ru { font-size: var(--t-sm); }
+.dtab-row__type, .dtab-row__day { font-size: var(--t-xs); color: var(--ink-soft); }
+.dtab-row__card { padding: var(--s-1) var(--s-3) var(--s-4) calc(var(--s-3) + 10px + var(--s-3)); }
+/* На телефоне перевод — под словом, тип и дата скрыты. */
+@media (max-width: 699.98px) {
+    .dtab-table__cols { grid-template-columns: 10px minmax(0, 1fr); row-gap: 2px; }
+    /* В заголовке — слово слева, «Когда» справа: сортировка остаётся обеими кнопками. */
+    .dtab-table__head .dtab-table__cols { grid-template-columns: 10px minmax(0, 1fr) auto; }
+    .dtab-table__head .dtab-table__ru, .dtab-table__type { display: none; }
+    .dtab-row__day { display: none; }
+    .dtab-row__ru { grid-column: 2; color: var(--ink-soft); }
+    .dtab-row__head .dtab-dot { align-self: start; margin-top: 7px; }
+    .dtab-row__card { padding-left: var(--s-3); }
+}
+
+/* ── Журнал ── */
+.dtab-journal { display: flex; flex-direction: column; }
+.dtab-day { display: flex; flex-wrap: wrap; gap: var(--s-3) var(--s-5); padding-bottom: var(--s-5); }
+.dtab-day__label {
+    flex: 0 0 4.5rem; margin: 0; padding-top: var(--s-4);
+    font-size: var(--t-xs); font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--ink-soft);
+}
+.dtab-day__blocks { flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; }
+.dtab-day__blocks > .dict-pres > div { padding-bottom: var(--s-3); }
+/* Блок одного ввода — белый: фраза с подсветкой, под ней слова. */
+.dtab-block { padding: var(--s-2) var(--s-2) var(--s-2) var(--s-4); border-radius: var(--radius-lg); background: var(--paper-lift); }
+.dtab-block__phrase { margin: 0; padding: var(--s-2) var(--s-3) var(--s-2) 0; font-size: var(--t-lg); line-height: 1.5; letter-spacing: -0.01em; }
+.dtab-block__phrase--long { font-size: var(--t-md); }
+.dtab-mark {
+    padding: 1px var(--s-1); border-radius: var(--radius-md); background: var(--m); color: var(--ink); font-weight: 600;
+    box-decoration-break: clone; -webkit-box-decoration-break: clone;
+}
+.dtab-item .dtab-row__line { padding: 0; }
+.dtab-item__head {
+    flex: 1; min-width: 0; min-height: var(--s-6); padding: var(--s-1) 0;
+    display: flex; flex-wrap: wrap; align-items: baseline; align-content: center; gap: 0 var(--s-3);
+    border: 0; background: transparent; cursor: pointer; font: inherit; text-align: left; color: var(--ink);
+}
+.dtab-item__token { font-size: var(--t-md); font-weight: 600; }
+.dtab-item__ru { font-size: var(--t-sm); color: var(--ink-soft); }
+.dtab-item__card { padding: var(--s-1) var(--s-3) var(--s-3) 0; }
+.dtab-item .dtab-gone { padding-inline: 0; }
+
+/* ── Карточки: список слева, карточка справа ── */
+.dtab-cards { display: flex; gap: var(--s-5); align-items: flex-start; }
+.dtab-cards__list { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; }
+.dtab-cards__item {
+    width: 100%; min-height: 52px; padding: var(--s-2) var(--s-3);
+    display: flex; flex-direction: column; justify-content: center; gap: 1px;
+    border: 0; border-radius: var(--radius-md); background: transparent; cursor: pointer;
+    font: inherit; text-align: left; color: var(--ink);
+}
+.dtab-cards__item:hover:not(.dtab-cards__item--on) { background: var(--paper-deep); }
+.dtab-cards__item--on { background: var(--m-soft); }
+.dtab-cards__item:focus-visible { outline-offset: -2px; }
+.dtab-cards__token { font-size: var(--t-md); line-height: 1.3; font-weight: 600; }
+.dtab-cards__ru { font-size: var(--t-sm); line-height: 1.35; color: var(--ink-soft); }
+/* Карточка стоит на месте при прокрутке длинного списка; сама не выше окна. */
+.dtab-cards__panel {
+    flex: 1.45 1 0; min-width: 0; position: sticky; top: var(--s-4);
+    max-height: calc(100dvh - 2 * var(--s-4)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+    padding: var(--s-5); border-radius: var(--radius-lg); background: var(--paper-lift); box-shadow: var(--shadow-lift);
+}
+.dtab-cards__body { transition: opacity 200ms ease; }
+@starting-style { .dtab--live .dtab-cards__body { opacity: 0; } }
+.dtab-card__day { margin: var(--s-3) 0 0; font-size: var(--t-xs); color: var(--ink-soft); }
+
+/* ── Карточка записи: «Из фразы», правка, удаление ── */
+.dtab-card__from { margin: 0; font-size: var(--t-xs); line-height: 1.45; color: var(--ink-soft); }
+.dtab-card__acts { display: flex; gap: var(--s-5); }
+.dtab-edit { display: flex; flex-direction: column; gap: var(--s-1); }
+.dtab-edit__field {
+    min-height: var(--s-6); padding: 0 var(--s-3);
+    border: var(--line); border-radius: var(--radius-md); background: var(--paper);
+    font: inherit; font-size: var(--t-md); font-weight: 600; color: var(--ink);
+}
+.dtab-edit__field:focus { outline: none; border-color: var(--speak); }
+.dtab-edit__hint { display: flex; align-items: center; gap: var(--s-2); margin: 0; font-size: var(--t-xs); color: var(--ink-soft); }
+.dtab-edit__error { color: var(--warn); }

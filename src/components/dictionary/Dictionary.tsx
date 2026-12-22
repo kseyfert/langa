@@ -2,10 +2,12 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Icon } from '@/components/Icon';
+import { markOf, type MarkKind } from '@/server/dictionary/journal';
 import { placeAll, type Span } from '@/server/dictionary/locate';
 import { entryKey, tokenKey } from '@/server/dictionary/normalize';
 import type { Candidate, Entry, NewEntry, ParseResult } from '@/server/dictionary/types';
-import { CardView, markStyle, PlayIcon, TYPE_RU, type Sound } from './CardView';
+import { CardView, entrySounds, markStyle, PlayIcon, TYPE_RU, type Sound } from './CardView';
+import { addEntry, current as entryNow, useEntries } from './entries';
 import { ghost, usePresence, useShellHeight } from './motion';
 import { stopAll, toggleSound, useSound } from './sound';
 import './Dictionary.css';
@@ -18,16 +20,15 @@ import './Dictionary.css';
 type Pick = { token: string; type: Candidate['type']; meaning_ru: string };
 type Card = { state: 'loading' } | { state: 'error'; error: string } | { state: 'ready'; entry: NewEntry; sounds: Sound[] };
 type View = 'rest' | 'parse' | 'cards' | 'entry';
-/** Группа кандидатов — значения одного токена; mark — цвет маркера, span — место во фразе. */
-type Group = { key: string; token: string; idx: number[]; mark: number; span: Span | null };
+/** Группа кандидатов — значения одного токена; span — место во фразе. */
+type Group = { key: string; token: string; idx: number[]; span: Span | null };
 type Parsed = { source: string; phrase: string; result: ParseResult; groups: Group[] };
 /** Строка последних записей: собирается, не записалась или готова. */
 type Row = { key: string; token: string; state: 'pending' | 'error' | 'ready'; entry?: Entry; error?: string; job?: SaveJob };
 type SaveJob = { source: string; pick: Pick; entry?: NewEntry };
-type Chosen = { key: string; pick: Pick; mark: number; label: string };
+type Chosen = { key: string; pick: Pick; mark: MarkKind; label: string };
 
 const RECENT_SHOWN = 5;
-const MARKS = 4;
 
 async function post<T>(url: string, body: unknown, signal?: AbortSignal): Promise<T> {
     // Запрос не дошёл (сеть, сервер лёг) — fetch бросает «Failed to fetch»; пользователю — по-русски.
@@ -41,7 +42,7 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /**
  * Разбор → группы с местом во фразе. Фраза — ввод или исправление из предупреждения: та, где нашлось
- * больше выражений (исправление бывает и всей фразой, и куском). Цвета — сначала отмеченным.
+ * больше выражений (исправление бывает и всей фразой, и куском).
  */
 function arrange(source: string, result: ParseResult): Parsed {
     const map = new Map<string, number[]>();
@@ -54,17 +55,16 @@ function arrange(source: string, result: ParseResult): Parsed {
     const inSource = placeAll(source, list);
     const inFix = fix ? placeAll(fix, list) : null;
     const [phrase, spans] = inFix && inFix.size > inSource.size ? [fix!, inFix] : [source, inSource];
-    const isChecked = (g: { idx: number[] }) => Number(g.idx.some((i) => result.candidates[i].checked));
-    const checkedFirst = [...list].sort((a, b) => isChecked(b) - isChecked(a));
-    const groups = list.map((g) => ({ ...g, mark: (checkedFirst.indexOf(g) % MARKS) + 1, span: spans.get(g.key) ?? null }));
+    const groups = list.map((g) => ({ ...g, span: spans.get(g.key) ?? null }));
     // Порядок — как во фразе; не найденные во фразе — после.
     groups.sort((a, b) => (a.span?.[0] ?? Infinity) - (b.span?.[0] ?? Infinity));
     return { source, phrase, result, groups };
 }
 
-/** Звук сохранённой записи — по id: файла в кэше может не быть, сервер сделает его по описанию. */
-const entrySounds = (e: Entry): Sound[] => e.audio.map((a, i) => ({ source: a.source, accent: a.accent, url: `/api/dictionary/entry/${e.id}/audio/${i}` }));
 const rowOf = (e: Entry): Row => ({ key: `id:${e.id}`, token: e.token, state: 'ready', entry: e });
+
+/** Цвет куска фразы — по выбранному значению токена (record: запись или записывать), ничего не выбрано — по первому. */
+const groupMark = (g: Group, cands: Candidate[], sel: Set<number>): MarkKind => markOf(cands[g.idx.find((i) => sel.has(i)) ?? g.idx[0]].type);
 
 const BACK = <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 3.5L5.5 8 10 12.5" /></svg>;
 const GO = <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 8h10M8.8 3.8L13 8l-4.2 4.2" /></svg>;
@@ -83,7 +83,9 @@ export function Dictionary({ recent: initial }: { recent: Entry[] }) {
     const [drop, setDrop] = useState<Set<string>>(new Set());
     const [cards, setCards] = useState<Record<string, Card>>({});
     const [rows, setRows] = useState<Row[]>(() => initial.map(rowOf));
-    const [shown, setShown] = useState<{ entry: Entry; mark: number } | null>(null);
+    const [shown, setShown] = useState<Entry | null>(null);
+    // Правка, удаление и новые записи с вкладки «Словарик» — сразу здесь (entries.ts).
+    const changes = useEntries();
 
     const root = useRef<HTMLElement>(null);
     const shell = useRef<HTMLDivElement>(null);
@@ -150,11 +152,11 @@ export function Dictionary({ recent: initial }: { recent: Entry[] }) {
     // Выбранное — в порядке фразы; «фраза целиком» — вместо всего: токен — фраза, значение даст карточка.
     const wholePick: Pick | null = parsed && { token: parsed.phrase.trim(), type: 'phrase', meaning_ru: '' };
     const chosen: Chosen[] = !parsed ? [] : whole
-        ? [{ key: entryKey(parsed.source, wholePick!), pick: wholePick!, mark: 2, label: 'фраза целиком' }]
+        ? [{ key: entryKey(parsed.source, wholePick!), pick: wholePick!, mark: 'phrase', label: 'фраза целиком' }]
         : parsed.groups.flatMap((g) => g.idx.filter((i) => sel.has(i)).map((i) => ({
             key: entryKey(parsed.source, pickAt(i)),
             pick: pickAt(i),
-            mark: g.mark,
+            mark: markOf(cands[i].type),
             // Вкладка: у токена с несколькими значениями — перевод, иначе — как во фразе.
             label: g.idx.length > 1 ? cands[i].meaning_ru : g.span ? parsed.phrase.slice(...g.span) : g.token,
         })));
@@ -203,13 +205,13 @@ export function Dictionary({ recent: initial }: { recent: Entry[] }) {
     // ── Сохранение ──
     const runSave = (key: string, job: SaveJob) => {
         post<{ entry: Entry }>('/api/dictionary/save', { sourceText: job.source, pick: job.pick, entry: job.entry }).then(
-            ({ entry }) => setRows((rs) => {
+            ({ entry }) => (addEntry(entry), setRows((rs) => {
                 // Та же запись могла уже стоять в списке (сохранена раньше) — остаётся одна строка.
                 const at = rs.findIndex((r) => r.key === key);
                 const done: Row = { key, token: entry.token, state: 'ready', entry };
                 const rest = rs.filter((r) => r.key !== key && r.entry?.id !== entry.id);
                 return at < 0 ? [done, ...rest] : [...rest.slice(0, at), done, ...rest.slice(at)];
-            }),
+            })),
             (e) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, state: 'error', error: message(e) } : r))),
         );
     };
@@ -224,14 +226,15 @@ export function Dictionary({ recent: initial }: { recent: Entry[] }) {
         const start: [string, SaveJob][] = [];
         const top: Row[] = [];
         for (const { key, pick } of list) {
-            const had = rows.find((r) => r.key === key);
+            // Удалённую на вкладке запись строка не держит: то же слово сохраняется заново.
+            const had = rows.find((r) => r.key === key && !(r.entry && !entryNow(r.entry, changes)));
             if (had && had.state !== 'error') { top.push(had); continue; }
             const card = cards[key];
             const job: SaveJob = { source, pick, entry: card?.state === 'ready' ? card.entry : undefined };
             start.push([key, job]);
             top.push({ key, token: pick.token, state: 'pending', job });
         }
-        setRows((rs) => [...top, ...rs.filter((r) => !top.some((t) => t.key === r.key))]);
+        setRows((rs) => [...top, ...rs.filter((r) => !top.some((t) => t.key === r.key) && !(r.entry && !entryNow(r.entry, changes)))]);
         start.forEach(([key, job]) => runSave(key, job));
         setText('');
         textNow.current = '';
@@ -265,10 +268,20 @@ export function Dictionary({ recent: initial }: { recent: Entry[] }) {
     };
 
     // ── Отрисовка ──
-    // Собираемые и несохранившиеся стоят наверху и не вытесняются; готовых видно RECENT_SHOWN.
-    const visibleRows = rows.slice(0, Math.max(RECENT_SHOWN, rows.filter((r) => r.state !== 'ready').length));
+    // Собираемые и несохранившиеся стоят наверху и не вытесняются; готовых видно RECENT_SHOWN. Готовые —
+    // с правкой с вкладки; удалённые там (и ждущие удаления) не видны, «Вернуть» возвращает их на место.
+    const liveRows = rows.flatMap((r) => {
+        if (!r.entry) return [r];
+        const e = entryNow(r.entry, changes);
+        return e ? [{ ...r, entry: e }] : [];
+    });
+    const visibleRows = liveRows.slice(0, Math.max(RECENT_SHOWN, liveRows.filter((r) => r.state !== 'ready').length));
     const shownRows = usePresence(visibleRows, (r) => r.key);
     const current = chosen.find((c) => c.key === tab) ?? chosen[0];
+    const shownNow = shown && entryNow(shown, changes);
+    // Открытую здесь запись удалили на вкладке — окно возвращается в покой.
+    const shownGone = view === 'entry' && !shownNow;
+    useEffect(() => { if (shownGone) go('rest'); });
     const kept = chosen.filter((c) => !drop.has(c.key));
 
     let body: ReactNode = null;
@@ -298,7 +311,7 @@ export function Dictionary({ recent: initial }: { recent: Entry[] }) {
                             <div key={key} className={`dict-pres${leaving ? ' dict-pres--leave' : ''}`}>
                                 <div>
                                     <RecentRow r={r} first={i === 0}
-                                        onOpen={(e) => { setShown({ entry: e, mark: (i % MARKS) + 1 }); go('entry'); }}
+                                        onOpen={(e) => { setShown(e); go('entry'); }}
                                         onRetry={() => retry(r)} onDismiss={() => dismiss(r.key)} />
                                 </div>
                             </div>
@@ -384,10 +397,10 @@ export function Dictionary({ recent: initial }: { recent: Entry[] }) {
                 ))}
             </Steps>
         );
-    } else if (view === 'entry' && shown) {
+    } else if (view === 'entry' && shownNow) {
         body = (
             <Steps head={<BackButton label="Назад" onClick={() => go('rest')} />}>
-                <CardView entry={shown.entry} sounds={entrySounds(shown.entry)} mark={shown.mark} />
+                <CardView entry={shownNow} sounds={entrySounds(shownNow)} mark={markOf(shownNow.type)} />
             </Steps>
         );
     }
@@ -436,7 +449,7 @@ function ParseView({ p, sel, whole, canWhole, nothing, onToggleGroup, onToggle, 
     const parts: ReactNode[] = [];
     if (whole) {
         parts.push(
-            <button key="whole" type="button" className="dict-word dict-word--on" style={markStyle(2)} aria-pressed onClick={onWhole} data-first>
+            <button key="whole" type="button" className="dict-word dict-word--on" style={markStyle('phrase')} aria-pressed onClick={onWhole} data-first>
                 {p.phrase.trim()}
             </button>,
         );
@@ -452,7 +465,7 @@ function ParseView({ p, sel, whole, canWhole, nothing, onToggleGroup, onToggle, 
             plain(at, s);
             const on = g.idx.some((i) => sel.has(i));
             parts.push(
-                <button key={g.key} type="button" className={`dict-word${on ? ' dict-word--on' : ''}`} style={markStyle(g.mark)} aria-pressed={on}
+                <button key={g.key} type="button" className={`dict-word${on ? ' dict-word--on' : ''}`} style={markStyle(groupMark(g, cands, sel))} aria-pressed={on}
                     onClick={() => onToggleGroup(g)} {...(n === 0 ? { 'data-first': true } : {})}>
                     {p.phrase.slice(s, e)}
                 </button>,
@@ -463,8 +476,9 @@ function ParseView({ p, sel, whole, canWhole, nothing, onToggleGroup, onToggle, 
     }
     // Под фразой: все значения многозначного токена, выбранные однозначные и не найденные во фразе.
     const rows = whole
-        ? [{ key: 'whole', i: -1, mark: 2 }]
-        : p.groups.flatMap((g) => g.idx.filter((i) => g.idx.length > 1 || !g.span || sel.has(i)).map((i) => ({ key: `${g.key}:${i}`, i, mark: g.mark })));
+        ? [{ key: 'whole', i: -1, mark: 'phrase' as MarkKind }]
+        // Строки — каждая по своему типу (record: сущ. и глагол — разными цветами).
+        : p.groups.flatMap((g) => g.idx.filter((i) => g.idx.length > 1 || !g.span || sel.has(i)).map((i) => ({ key: `${g.key}:${i}`, i, mark: markOf(cands[i].type) })));
     const shown = usePresence(rows, (r) => r.key);
     const long = whole || p.phrase.length > 60;
 
@@ -504,7 +518,7 @@ function ParseView({ p, sel, whole, canWhole, nothing, onToggleGroup, onToggle, 
     );
 }
 
-function CardSlot({ card, token, mark, onRetry }: { card: Card | undefined; token: string; mark: number; onRetry: () => void }) {
+function CardSlot({ card, token, mark, onRetry }: { card: Card | undefined; token: string; mark: MarkKind; onRetry: () => void }) {
     if (!card || card.state === 'loading') {
         return (
             <div className="dict-card" style={markStyle(mark)}>

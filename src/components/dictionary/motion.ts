@@ -77,15 +77,16 @@ export type Shown<T> = { item: T; key: string; leaving: boolean };
 /**
  * Список с уходом строк: убранная строка ещё SIZE_MS стоит на прежнем месте с leaving (в CSS —
  * сворачивается и гаснет), соседи сдвигаются плавно. Вернулась, пока уходила, — снова обычная.
+ * animate={false} — убранные уходят сразу (поиск на вкладке: сотни строк за одно нажатие клавиши).
  */
-export function usePresence<T>(items: T[], keyOf: (t: T) => string): Shown<T>[] {
+export function usePresence<T>(items: T[], keyOf: (t: T) => string, animate = true): Shown<T>[] {
     const prev = useRef<(Shown<T> & { since: number })[]>([]);
     const [, bump] = useReducer((x: number) => x + 1, 0);
     const now = Date.now();
     const keys = new Set(items.map(keyOf));
     const next: (Shown<T> & { since: number })[] = items.map((item) => ({ item, key: keyOf(item), leaving: false, since: 0 }));
     prev.current.forEach((p, i) => {
-        if (keys.has(p.key)) return;
+        if (keys.has(p.key) || !animate) return;
         const since = p.leaving ? p.since : now;
         if (now - since >= SIZE_MS) return;
         next.splice(Math.min(i, next.length), 0, { ...p, leaving: true, since });

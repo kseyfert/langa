@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Caption, loadYouglish, useYouglish, type YGApi } from '@/components/Article';
 import { Icon } from '@/components/Icon';
+import type { MarkKind } from '@/server/dictionary/journal';
 import { locate } from '@/server/dictionary/locate';
-import type { EntryType, NewEntry } from '@/server/dictionary/types';
+import type { Entry, EntryType, NewEntry } from '@/server/dictionary/types';
 import { onVideoPlay, registerVideo, toggleSound, useSound } from './sound';
 
 export const TYPE_RU: Record<EntryType, string> = {
@@ -21,6 +22,9 @@ export const TYPE_RU: Record<EntryType, string> = {
 
 export type Sound = { source: 'wiktionary' | 'merriam-webster' | 'piper'; accent: 'uk' | 'us'; url: string };
 
+/** Звук сохранённой записи — по id: файла в кэше может не быть, сервер сделает его по описанию. */
+export const entrySounds = (e: Entry): Sound[] => e.audio.map((a, i) => ({ source: a.source, accent: a.accent, url: `/api/dictionary/entry/${e.id}/audio/${i}` }));
+
 const SOURCE_NAME: Record<Sound['source'], string> = { wiktionary: 'UK', 'merriam-webster': 'US', piper: 'UK синтез' };
 const SOURCE_TITLE: Record<Sound['source'], string> = {
     wiktionary: 'Wiktionary, британская запись',
@@ -28,8 +32,8 @@ const SOURCE_TITLE: Record<Sound['source'], string> = {
     piper: 'Синтез речи, британский',
 };
 
-/** Цвет маркера выражения (1–4) — переменными для CSS: токены, а не значения. */
-export const markStyle = (n: number) => ({ '--m': `var(--mark-${n})`, '--m-soft': `var(--mark-${n}-soft)` }) as CSSProperties;
+/** Цвет маркера по типу записи (journal.ts, markOf) — переменными для CSS: токены, а не значения. */
+export const markStyle = (k: MarkKind) => ({ '--m': `var(--mark-${k})`, '--m-soft': `var(--mark-${k}-soft)` }) as CSSProperties;
 
 /**
  * Высота окна YouGlish: их плеер от 240 до 454px ширины почти одной высоты, около 200px (замерено в
@@ -123,9 +127,12 @@ function YgFold({ YG, query, open, onClose }: { YG: YGApi; query: string; open: 
 
 /**
  * Карточка: токен, транскрипция и тип, звук и YouGlish, перевод и определение, примеры с маркером.
- * Цвет маркера — mark (1–4). Внизу — то, что передал вызывающий (галочка и «Сохранить» в шаге карточек).
+ * Цвет маркера — по типу (mark). title={false} — без токена (он уже стоит в строке над карточкой);
+ * meaning — что встаёт на место перевода (поле правки на вкладке); children — под примерами.
  */
-export function CardView({ entry, sounds, mark }: { entry: NewEntry; sounds: Sound[]; mark: number }) {
+export function CardView({ entry, sounds, mark, title = true, meaning, children }: {
+    entry: NewEntry; sounds: Sound[]; mark: MarkKind; title?: boolean; meaning?: ReactNode; children?: ReactNode;
+}) {
     const [YG, setYG] = useState<YGApi | null>(null);
     const [yg, setYg] = useState<'off' | 'loading' | 'open' | 'closed' | { error: string }>('off');
     const open = yg === 'open';
@@ -141,10 +148,14 @@ export function CardView({ entry, sounds, mark }: { entry: NewEntry; sounds: Sou
 
     return (
         <div className="dict-card" style={markStyle(mark)}>
-            <div className="dict-card__title">
-                <h3 className={`dict-card__token${entry.token.length > 30 ? ' dict-card__token--long' : ''}`}>{entry.token}</h3>
-                <p className="dict-card__meta"><span className="mono">{entry.transcription}</span> {TYPE_RU[entry.type]}</p>
-            </div>
+            {title ? (
+                <div className="dict-card__title">
+                    <h3 className={`dict-card__token${entry.token.length > 30 ? ' dict-card__token--long' : ''}`}>{entry.token}</h3>
+                    <p className="dict-card__meta"><span className="mono">{entry.transcription}</span> {TYPE_RU[entry.type]}</p>
+                </div>
+            ) : (
+                <p className="dict-card__meta"><span className="mono">{entry.transcription}</span></p>
+            )}
             <div className="dict-card__sounds">
                 {sounds.map((s) => <SoundButton key={s.url} s={s} />)}
                 <button type="button" className={`dict-chip${open ? ' dict-chip--on' : ''}`} aria-expanded={open} onClick={toggleYg}
@@ -158,7 +169,7 @@ export function CardView({ entry, sounds, mark }: { entry: NewEntry; sounds: Sou
             {typeof yg === 'object' && <p className="error">{yg.error}</p>}
             {YG && <YgFold YG={YG} query={entry.youglishQuery} open={open} onClose={() => setYg('closed')} />}
             <div className="dict-card__meaning">
-                <p className="dict-card__ru">{entry.meaningRu}</p>
+                {meaning ?? <p className="dict-card__ru">{entry.meaningRu}</p>}
                 <p className="dict-card__en">{entry.meaningEn}</p>
             </div>
             <ul className="dict-card__examples">
@@ -169,6 +180,7 @@ export function CardView({ entry, sounds, mark }: { entry: NewEntry; sounds: Sou
                     </li>
                 ))}
             </ul>
+            {children}
         </div>
     );
 }

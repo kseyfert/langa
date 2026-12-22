@@ -4,7 +4,10 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
 // match — разделы, где пункт подсвечен: область открывается из каталога и остаётся его частью.
-const ITEMS = [{ href: '/catalog', label: 'Каталог', match: ['/catalog', '/workspace'] }];
+const ITEMS = [
+    { href: '/catalog', label: 'Каталог', match: ['/catalog', '/workspace'] },
+    { href: '/dictionary', label: 'Словарик', match: ['/dictionary'] },
+];
 
 export function Nav() {
     const path = usePathname();
