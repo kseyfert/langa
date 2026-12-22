@@ -1,6 +1,7 @@
 import 'server-only';
 import fs from 'node:fs';
 import { extraTypes, getWorkspace, hasTasks, listUnits, listWorkspaces } from '../catalog';
+import { DICTIONARY_PROMPTS, dictionaryPrompt } from '../dictionary';
 import { prompts } from '../tasks/prompt';
 import { typeOf } from '../tasks/registry';
 import { uses } from '../tasks/variety';
@@ -34,6 +35,7 @@ export function callsOf(type: Parameters<typeof typeOf>[0]): Call[] {
  * content/<key>/workspace.yaml с допустимыми значениями, у каждого её типа — нужные md (у gap и choice — и dispute.md)
  * с одной версией на вызов, а имена версий не повторяются между вызовами и областями; у области
  * без тем (topics: []) промпты генерации не используют {{topic}} — иначе подставилась бы пустая тема.
+ * Промпты словарика (content/dictionary/) — тоже: есть, с версией, имя версии не повторяется.
  * Иначе — ошибка со всеми проблемами сразу: сервер не должен стартовать с битым содержимым.
  *
  * Возвращает предупреждения — о guide юнитов, с которыми задания выйдут однообразнее (guideWarnings),
@@ -76,6 +78,22 @@ export async function checkContent(): Promise<string[]> {
             }
         }
         warnings.push(...await guideWarnings(ws, settings.types), ...await typeWarnings(ws, settings.types));
+    }
+    // Словарик — не область, но имена версий его промптов делят одно пространство с областями (exercise-spec §7).
+    for (const name of DICTIONARY_PROMPTS) {
+        if (!fs.existsSync(contentPath('dictionary', `${name}.md`))) {
+            problems.push(`${contentFile('dictionary')}: нет ${name}.md`);
+            continue;
+        }
+        try {
+            const { version } = dictionaryPrompt(name);
+            const where = `dictionary/${name}`;
+            const other = versions.get(version);
+            if (other) problems.push(`версия ${version} — и у ${other}, и у ${where}: имена версий уникальны (exercise-spec §7)`);
+            else versions.set(version, where);
+        } catch (e) {
+            problems.push(e instanceof Error ? e.message : String(e));
+        }
     }
     if (problems.length) throw new Error(`Содержимое областей с ошибками:\n${problems.map((p) => `- ${p}`).join('\n')}`);
     return warnings;

@@ -1,0 +1,9 @@
+# Голоса синтеза речи для записей словарика (specs/dictionary-spec.md, «Звук»): тот же формат и те же
+# модели, что у content/pronunciation-in-use/voices.yaml (data/tts-voices/, scripts/tts-voices.sh).
+# Голос выбирается один раз, при сохранении записи, и хранится в её audio. Здесь — нейтральный южный
+# британский: словарик учит стандартному произношению, а не узнаванию акцентов, как задания на слух.
+
+voices:
+  - model: southern_english_female-medium
+    name: Southern English Female
+    speakers: ['0', '1', '2', '3', '4', '5']

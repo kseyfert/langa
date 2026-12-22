@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { bigint, boolean, check, index, integer, jsonb, pgTable, text, timestamp, unique } from 'drizzle-orm/pg-core';
+import { ENTRY_TYPES, type EntryAudio, type EntryExample, type EntryType } from '../dictionary/types';
 import {
     EXERCISE_TYPES, VERDICTS,
     type Answer, type Evaluation, type ExerciseContent, type ExerciseType, type Verdict,
@@ -89,5 +90,37 @@ export const exerciseAttempts = pgTable(
     (t) => [
         unique().on(t.exerciseId, t.seq),
         check('exercise_attempts_verdict_check', sql`${t.verdict} in (${oneOf(VERDICTS)})`),
+    ],
+);
+
+// Словарик — отдельный модуль, не рабочая область (specs/dictionary-spec.md). Запись — токен и одно
+// его значение: у токена бывает несколько значений, поэтому уникальности по token нет.
+// Триггер updated_at и RLS дописаны в миграцию руками, как у units.
+export const dictionaryEntries = pgTable(
+    'dictionary_entries',
+    {
+        id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+        // Стандартная форма, как в словарях: look forward to sth, child, have your head screwed on.
+        token: text('token').notNull(),
+        // Весь ввод пользователя, как есть.
+        sourceText: text('source_text').notNull(),
+        type: text('type').$type<EntryType>().notNull(),
+        meaningEn: text('meaning_en').notNull(),
+        // Короткий перевод, оттенок и регистр — в скобках.
+        meaningRu: text('meaning_ru').notNull(),
+        transcription: text('transcription').notNull(),
+        // Источники звука: описание, не сам звук (файл — в data/audio-cache/).
+        audio: jsonb('audio').$type<EntryAudio[]>().notNull().default(sql`'[]'::jsonb`),
+        // Неизменная часть выражения — запрос YouGlish.
+        youglishQuery: text('youglish_query').notNull(),
+        examples: jsonb('examples').$type<EntryExample[]>().notNull().default(sql`'[]'::jsonb`),
+        // Вызов, собравший карточку.
+        model: text('model').notNull(),
+        promptVersion: text('prompt_version').notNull(),
+        createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+        updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    },
+    (t) => [
+        check('dictionary_entries_type_check', sql`${t.type} in (${oneOf(ENTRY_TYPES)})`),
     ],
 );

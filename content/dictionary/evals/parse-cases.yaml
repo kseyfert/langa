@@ -1,0 +1,62 @@
+# Случаи разбора ввода словарика (specs/dictionary-spec.md, «Разбор»). Проверка — кодом, без судьи:
+#   npm run eval:dictionary -- [--repeat N]
+# Токены сравниваются по tokenKey (регистр и пробелы не важны). Поля expect:
+#   checked: [token]       — есть кандидат с этим token, отмечен
+#   unchecked: [token]     — кандидата нет или он не отмечен
+#   absent: [token]        — кандидата нет
+#   count: N               — ровно N кандидатов
+#   meanings: {token, min} — не меньше min кандидатов с этим token (разные значения)
+#   meaning: {token, ru}   — у отмеченного кандидата с этим token meaning_ru подходит под регулярное выражение ru
+#   types: {token, list}   — у кандидатов с этим token есть все типы из list
+#   warning: true | false  — есть ли предупреждение об ошибке
+
+cases:
+  - id: pushy-head
+    text: my pushy friend has his head screwed on
+    expect:
+      checked: [have your head screwed on, pushy]
+      unchecked: [my, friend]
+      absent: [head, screw, screwed on]
+
+  - id: head-alone
+    text: has his head screwed on
+    expect:
+      count: 1
+      checked: [have your head screwed on]
+
+  - id: get-over
+    text: get over
+    expect:
+      meanings: { token: get over, min: 2 }
+
+  - id: got-over-illness
+    text: she finally got over her illness
+    expect:
+      checked: [get over]
+      meaning: { token: get over, ru: "оправ|выздоров|поправ|перебол" }
+      absent: [got over]
+
+  - id: make-a-photo
+    text: make a photo
+    expect:
+      checked: [take a photo]
+      absent: [make a photo]
+      warning: true
+
+  - id: children
+    text: children
+    expect:
+      count: 1
+      checked: [child]
+      absent: [children]
+
+  - id: looking-forward
+    text: looking forward to seeing you
+    expect:
+      checked: [look forward to sth]
+      absent: [looking forward to, look forward to seeing you]
+
+  - id: record
+    text: record
+    expect:
+      types: { token: record, list: [noun, verb] }

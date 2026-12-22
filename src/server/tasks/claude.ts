@@ -52,15 +52,21 @@ export function parseJsonLoose(text: string): unknown {
     throw new TaskError(BAD_FORMAT);
 }
 
-/** Что за вызов — в метаданные трейса Langfuse. */
+/**
+ * Что за вызов — в метаданные трейса Langfuse. У заданий — тип, юнит и область; у вызовов вне
+ * областей (словарик) — модуль: фиктивного юнита нет.
+ */
 export type CallInfo = {
-    /** judge — судья evals, не приложение; dispute — судья оспоренного пункта, приложение. */
-    call: 'generate' | 'grade' | 'dispute' | 'judge';
-    type: ExerciseType;
+    /** judge — судья evals, не приложение; dispute — судья оспоренного пункта; dictionary-* — словарик. */
+    call: 'generate' | 'grade' | 'dispute' | 'judge' | 'dictionary-parse' | 'dictionary-card';
     promptVersion: string;
-    unitId: number;
-    workspaceId: number;
-};
+} & ({ type: ExerciseType; unitId: number; workspaceId: number } | { module: 'dictionary' });
+
+const metadataOf = (info: CallInfo) => ({
+    call: info.call,
+    prompt_version: info.promptVersion,
+    ...('module' in info ? { module: info.module } : { type: info.type, unit_id: info.unitId, workspace_id: info.workspaceId }),
+});
 
 /** JSON-схема ответа (structured outputs): формат задаёт код, а не текст промпта. */
 export type JsonSchema = Record<string, unknown>;
@@ -72,7 +78,7 @@ export type JsonSchema = Record<string, unknown>;
  * Каждый вызов — трейс Langfuse с генерацией внутри; без ключей Langfuse это no-op.
  */
 export function askJson(prompt: string, model: string, system: string | undefined, info: CallInfo, schema?: JsonSchema): Promise<unknown> {
-    const metadata = { call: info.call, type: info.type, prompt_version: info.promptVersion, unit_id: info.unitId, workspace_id: info.workspaceId };
+    const metadata = metadataOf(info);
     const run = () => traced(info.call, prompt, model, system, schema);
     // Внутри наблюдения Langfuse (прогон evals) генерация ложится в его трейс, имя трейса не трогаем.
     if (inLangfuseObservation()) return propagateAttributes({ metadata }, run);

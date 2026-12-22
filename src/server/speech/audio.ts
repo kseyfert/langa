@@ -3,15 +3,21 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { OfflineTts, writeWave } from 'sherpa-onnx-node';
+import type { MerriamAudio } from '../dictionary/types';
 import { isWikiAudio, type ItemAudio, type PiperAudio } from '../exercises/types';
 import { TaskError } from '../tasks/types';
 import { durationProblem } from './duration';
+import { mwAudioUrl } from './merriam';
 import { phonemes } from './phonemes';
 import { espeakVoice, modelFiles, speakerId } from './voices';
 
-// Звук заданий по описанию (specs/architecture.md, «Синтез речи»): в задании хранится описание,
-// звук — файл data/audio-cache/<hash>.<ext> на диске сервера. Нет файла — синтез Piper или
-// скачивание с Wiktionary; задание, созданное на одной машине, звучит на другой (база общая).
+// Звук заданий и записей словарика по описанию (specs/architecture.md, «Синтез речи»): в базе хранится
+// описание, звук — файл data/audio-cache/<hash>.<ext> на диске сервера. Нет файла — синтез Piper или
+// скачивание (Wiktionary, Merriam-Webster); записанное на одной машине звучит на другой (база общая).
+
+/** Описание звука: задания (ItemAudio) или ещё Merriam-Webster — только у словарика. */
+export type SoundSource = ItemAudio | MerriamAudio;
+const isMerriam = (a: SoundSource): a is MerriamAudio => 'mw' in a;
 
 const CACHE_DIR = path.join(process.cwd(), 'data', 'audio-cache');
 
@@ -64,26 +70,28 @@ async function synthesize(a: PiperAudio, file: string): Promise<void> {
     writeWave(file, { samples, sampleRate: rate });
 }
 
-/** Запись Wiktionary — как есть, без перекодирования. */
+/** Запись Wiktionary или Merriam-Webster — как есть, без перекодирования. */
 async function download(url: string, file: string): Promise<void> {
     const res = await fetch(url, { headers: { 'User-Agent': 'langa/0.1 (personal pronunciation trainer)' } });
-    if (!res.ok) throw new Error(`Wiktionary: ${res.status} на ${url}`);
+    if (!res.ok) throw new Error(`Звук: ${res.status} на ${url}`);
     fs.writeFileSync(file, Buffer.from(await res.arrayBuffer()));
 }
 
-const extOf = (a: ItemAudio) => (isWikiAudio(a) ? path.extname(new URL(a.file).pathname).slice(1).toLowerCase() || 'ogg' : 'wav');
+const extOf = (a: SoundSource) =>
+    isMerriam(a) ? 'mp3' : isWikiAudio(a) ? path.extname(new URL(a.file).pathname).slice(1).toLowerCase() || 'ogg' : 'wav';
 export const CONTENT_TYPES: Record<string, string> = { wav: 'audio/wav', ogg: 'audio/ogg', oga: 'audio/ogg', mp3: 'audio/mpeg', flac: 'audio/flac' };
 
 /** Имя файла в кэше — хэш описания: то же описание на любой машине даёт тот же файл. */
-function cachePath(a: ItemAudio): string {
-    const key = isWikiAudio(a) ? a.file : JSON.stringify([a.text, a.voice, a.speaker]);
+function cachePath(a: SoundSource): string {
+    // Ключи заданий прежние — их файлы в кэше остаются на месте; у Merriam-Webster — свой префикс.
+    const key = isMerriam(a) ? `mw:${a.mw}` : isWikiAudio(a) ? a.file : JSON.stringify([a.text, a.voice, a.speaker]);
     return path.join(CACHE_DIR, `${crypto.createHash('sha256').update(key).digest('hex').slice(0, 32)}.${extOf(a)}`);
 }
 
 const pending = new Map<string, Promise<string>>();
 
 /** Файл звука по описанию: из кэша или только что сделанный. Одновременные запросы одного звука делают его один раз. */
-export function audioFile(a: ItemAudio): Promise<string> {
+export function audioFile(a: SoundSource): Promise<string> {
     const file = cachePath(a);
     if (fs.existsSync(file)) return Promise.resolve(file);
     let p = pending.get(file);
@@ -93,7 +101,8 @@ export function audioFile(a: ItemAudio): Promise<string> {
             // Во временный файл и переименованием: оборванный синтез не оставит в кэше битый файл.
             const tmp = `${file}.${process.pid}.tmp`;
             try {
-                if (isWikiAudio(a)) await download(a.file, tmp);
+                if (isMerriam(a)) await download(mwAudioUrl(a.mw), tmp);
+                else if (isWikiAudio(a)) await download(a.file, tmp);
                 else await synthesize(a, tmp);
                 fs.renameSync(tmp, file);
             } finally {
