@@ -9,6 +9,8 @@ import { TaskError } from './types';
 
 export const MODEL_GENERATE = process.env.CLAUDE_MODEL_GENERATE || 'claude-sonnet-5-5';
 export const MODEL_GRADE = process.env.CLAUDE_MODEL_GRADE || 'claude-sonnet-5-5';
+/** Судья оспоренного пункта: вызовов мало, а ошибка в нём — ложная ошибка в рейтинге, поэтому модель сильнее. */
+export const MODEL_DISPUTE = process.env.CLAUDE_MODEL_DISPUTE || 'claude-opus-5-5';
 
 const MAX_TOKENS = 16000;
 
@@ -52,8 +54,8 @@ export function parseJsonLoose(text: string): unknown {
 
 /** Что за вызов — в метаданные трейса Langfuse. */
 export type CallInfo = {
-    /** judge — судья evals, не приложение. */
-    call: 'generate' | 'grade' | 'judge';
+    /** judge — судья evals, не приложение; dispute — судья оспоренного пункта, приложение. */
+    call: 'generate' | 'grade' | 'dispute' | 'judge';
     type: ExerciseType;
     promptVersion: string;
     unitId: number;

@@ -183,8 +183,21 @@ export type OpenEvaluation = {
     natural_version: string;
 };
 
+/**
+ * Решение судьи по оспоренному пункту (gap, choice; exercise-spec §4.2). accepted — ответ засчитан,
+ * correct пункта стал true; иначе вердикт прежний. explain_ru заменяет на экране explain_ru пункта.
+ */
+export type ItemDispute = {
+    accepted: boolean;
+    explain_ru: string;
+    model: string;
+    prompt_version: string;
+    /** Время решения, ISO. Время попытки (created_at) оспаривание не меняет. */
+    at: string;
+};
+
 export type ClosedEvaluation = {
-    items: { index: number; given: string | number | null; correct: boolean }[];
+    items: { index: number; given: string | number | null; correct: boolean; dispute?: ItemDispute }[];
     correct: number;
     total: number;
 };

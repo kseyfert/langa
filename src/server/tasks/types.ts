@@ -18,10 +18,16 @@ export type Checked = {
     promptVersion: string | null;
 };
 
-/** Проверка по ключу (gap, choice): верен ли каждый пункт. ClosedEvaluation собирает общий код — grade.ts. */
+/** Проверка по ключу (gap, choice, sound…): верен ли каждый пункт. ClosedEvaluation собирает общий код — grade.ts. */
 export type KeyCheck<T extends ExerciseType> = {
     by: 'key';
     score(content: ContentByType[T], answer: AnswerByType[T]): boolean[];
+    /**
+     * Оспаривание неверного пункта (gap, choice; exercise-spec §4.2): значения описания пункта для
+     * dispute.md типа — текст, ключ, ответ ученика; explain_ru генератора не передаётся. Нет поля —
+     * тип оспорить нельзя (ключ сверен словарём или код не умеет описать пункт), сервер отклоняет запрос.
+     */
+    dispute?(content: ContentByType[T], index: number, answer: AnswerByType[T]): Values;
 };
 
 /**

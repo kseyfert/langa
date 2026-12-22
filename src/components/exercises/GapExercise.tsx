@@ -4,14 +4,17 @@ import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent 
 import { Icon } from '@/components/Icon';
 import type { PublicContentByType } from '@/server/exercises/types';
 import { CheckActions } from './CheckActions';
+import { DisputeTail } from './Dispute';
 import { useClosedCheck } from './useClosedCheck';
 import './Exercise.css';
 import './GapExercise.css';
 
 /** Задание на пропуски: предложение с полем на месте ___, проверка — один раз. */
-export function GapExercise({ exerciseId, content, onDone }: { exerciseId: number; content: PublicContentByType['gap']; onDone?: (ok: boolean) => void }) {
+export function GapExercise({ exerciseId, content, onDone, onRegrade, onDispute }: {
+    exerciseId: number; content: PublicContentByType['gap']; onDone?: (ok: boolean) => void; onRegrade?: (ok: boolean) => void; onDispute?: () => void;
+}) {
     const [values, setValues] = useState(() => content.items.map(() => ''));
-    const { checked, error, busy, submit } = useClosedCheck(exerciseId, 'gap', onDone);
+    const { checked, error, busy, submit, disputes } = useClosedCheck(exerciseId, 'gap', onDone, onRegrade, onDispute);
     const formId = useId();
 
     const form = useRef<HTMLFormElement>(null);
@@ -42,6 +45,8 @@ export function GapExercise({ exerciseId, content, onDone }: { exerciseId: numbe
                     const [before, after] = it.text.split('___');
                     const res = result?.items[i];
                     const sol = checked?.solution.items[i];
+                    // Решение судьи заменяет объяснение генератора: оно и про ответ ученика, и про ключ.
+                    const explain = res?.dispute?.explain_ru ?? sol?.explain_ru;
                     return (
                         <li key={i} className={`exercise__item${res ? (res.correct ? ' exercise__item--ok' : ' exercise__item--bad') : ''}`}>
                             <span className="exercise__num mono">{String(i + 1).padStart(2, '0')}</span>
@@ -65,8 +70,9 @@ export function GapExercise({ exerciseId, content, onDone }: { exerciseId: numbe
                                 {res && sol && (
                                     <p className="exercise__note">
                                         {!res.correct && <span className="exercise__answer">{sol.answers.join(' / ')}</span>}
-                                        {!res.correct && sol.explain_ru && ' — '}
-                                        {sol.explain_ru && <span className="muted">{sol.explain_ru}</span>}
+                                        {!res.correct && explain && ' — '}
+                                        {explain && <span className="muted">{explain}</span>}
+                                        <DisputeTail item={res} disputes={disputes} lead={!res.correct || !!explain} />
                                     </p>
                                 )}
                             </div>

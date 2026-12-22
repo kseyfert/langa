@@ -9,7 +9,7 @@ import type { Checked, TaskType } from './types';
 
 // Проверка ответа — общая для всех типов, вид выбирает check.by определения типа.
 // По ключу (gap, choice) — локально. Моделью (rephrase, translate, free) — тексты grade-system.md и
-// grade-user.md в папке каждого типа (specs/exercise-spec.md §7): без оспаривания,
+// grade-user.md в папке каждого типа (specs/exercise-spec.md §7): открытые ответы не оспариваются (оспаривание пунктов gap и choice — dispute.ts),
 // повторная попытка проверяется как первая, юниты — по id из базы, целевой — с guide.
 
 /**

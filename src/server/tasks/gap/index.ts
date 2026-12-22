@@ -46,5 +46,12 @@ export const gap = {
     check: {
         by: 'key',
         score: (content, answer) => content.items.map((it, i) => it.answers.some((a) => norm(a) === norm(answer[i]))),
+        // Ответ в квадратных скобках прямо в предложении: судья проверяет его в контексте, а не отдельно.
+        dispute: (content, i, answer) => ({
+            sentence: content.items[i].text,
+            key: content.items[i].answers.join(' / '),
+            answer: answer[i].trim(),
+            filled: content.items[i].text.replace('___', `[${answer[i].trim()}]`),
+        }),
     },
 } satisfies TaskType<'gap'>;

@@ -14,13 +14,17 @@ type Props = {
     targetName: string;
     /** Задание завершено; ok — засчитано. */
     onDone?: (ok: boolean) => void;
+    /** Оспоренный пункт засчитан (gap, choice); ok — теперь верны все пункты. Отдельно от onDone: тот — один раз на задание. */
+    onRegrade?: (ok: boolean) => void;
+    /** Нажато «Оспорить» (gap, choice): кнопка исчезает, плеер возвращает фокус на «Дальше». */
+    onDispute?: () => void;
 };
 
 /** Задание любого типа. Одно место выбора компонента — для строки юнита и для плеера сессии. */
-export function AnyExercise({ exercise: ex, targetName, onDone }: Props) {
+export function AnyExercise({ exercise: ex, targetName, onDone, onRegrade, onDispute }: Props) {
     switch (ex.type) {
-        case 'gap': return <GapExercise key={ex.id} exerciseId={ex.id} content={ex.content} onDone={onDone} />;
-        case 'choice': return <ChoiceExercise key={ex.id} exerciseId={ex.id} content={ex.content} onDone={onDone} />;
+        case 'gap': return <GapExercise key={ex.id} exerciseId={ex.id} content={ex.content} onDone={onDone} onRegrade={onRegrade} onDispute={onDispute} />;
+        case 'choice': return <ChoiceExercise key={ex.id} exerciseId={ex.id} content={ex.content} onDone={onDone} onRegrade={onRegrade} onDispute={onDispute} />;
         case 'rephrase': return <RephraseExercise key={ex.id} exerciseId={ex.id} content={ex.content} targetName={targetName} onDone={onDone} />;
         case 'translate': return <TranslateExercise key={ex.id} exerciseId={ex.id} content={ex.content} targetName={targetName} onDone={onDone} />;
         case 'free': return <FreeExercise key={ex.id} exerciseId={ex.id} content={ex.content} targetName={targetName} onDone={onDone} />;

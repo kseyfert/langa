@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, useTransition, type CSSProperties, type FocusEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, useTransition, type CSSProperties, type FocusEvent, type ReactNode } from 'react';
 import { domToBlob } from 'modern-screenshot';
 import { Article } from '@/components/Article';
 import { Icon } from '@/components/Icon';
@@ -32,6 +32,8 @@ const saveMin = (m: number) => {
 type Current = { exercise: ExerciseView; targetName: string; warmupHtml: string | null };
 type Summary = Awaited<ReturnType<typeof sessionSummary>>;
 type Mark = 'ok' | 'bad' | 'skip';
+/** Отметка в ряду ответов — с заданием: засчитанное оспаривание меняет отметку именно его, даже после «Дальше». */
+type Marked = { id: number; mark: Mark };
 
 /** Время без знака: просроченное видно по красному таймеру. */
 function clock(sec: number) {
@@ -88,7 +90,7 @@ export function SessionPlayer({ workspaceId }: { workspaceId: number }) {
     // Идёт разминка: вместо задания — статья его юнита и «Готов». Только интерфейс: в базу ничего не пишется.
     const [warming, setWarming] = useState(false);
     const [done, setDone] = useState<boolean | null>(null);
-    const [marks, setMarks] = useState<Mark[]>([]);
+    const [marks, setMarks] = useState<Marked[]>([]);
     const [error, setError] = useState<string | null>(null);
     const [loading, startLoading] = useTransition();
     const [open, setOpen] = useState(false);
@@ -310,7 +312,7 @@ export function SessionPlayer({ workspaceId }: { workspaceId: number }) {
     });
 
     const skip = () => {
-        if (current && done == null) setMarks((m) => [...m, 'skip']);
+        if (current && done == null) setMarks((m) => [...m, { id: current.exercise.id, mark: 'skip' }]);
         advance();
     };
 
@@ -318,10 +320,37 @@ export function SessionPlayer({ workspaceId }: { workspaceId: number }) {
         setDone(ok);
         // Разбор меняет высоту задания — окно возвращается туда же, где было при показе.
         if (box.current) pinToTop(box.current);
-        setMarks((m) => [...m, ok ? 'ok' : 'bad']);
+        if (current) setMarks((m) => [...m, { id: current.exercise.id, mark: ok ? 'ok' : 'bad' }]);
         // Ответ мог поменять план (побочная ошибка поднимает другой юнит) — заготовить заново.
         // Время вышло — следующего задания не будет.
         if (endAt != null && Date.now() <= endAt) void prepareNextExercise(workspaceId);
+    };
+
+    // Задание на экране и конец сессии сейчас — для ответа судьи, пришедшего после «Дальше» или паузы:
+    // замыкание того рендера, где нажали «Оспорить», видит старые значения.
+    const currentId = useRef<number | null>(null);
+    currentId.current = current?.exercise.id ?? null;
+    const live = useRef({ endAt, over });
+    live.current = { endAt, over };
+
+    // «Дальше»: фокус на нём при появлении и после «Оспорить» — та кнопка исчезает, и без этого
+    // Enter больше ничего не нажимал бы. Колбэк стабильный: иначе фокус ставился бы на каждой перерисовке.
+    const nextButton = useRef<HTMLButtonElement | null>(null);
+    const bindNext = useCallback((el: HTMLButtonElement | null) => {
+        nextButton.current = el;
+        focusQuietly(el);
+    }, []);
+
+    /**
+     * Оспоренный пункт засчитан: отметка задания id и, если оно ещё на экране, вердикт нижней полосы.
+     * Без прокрутки и новой отметки — это не новый ответ. План мог измениться — заготовить заново,
+     * пока сессия идёт и время не вышло; после её конца отметок этого задания уже нет.
+     */
+    const regrade = (id: number, ok: boolean) => {
+        setMarks((m) => m.map((x) => (x.id === id && x.mark !== 'skip' ? { ...x, mark: ok ? 'ok' : 'bad' } : x)));
+        if (currentId.current === id) setDone((d) => (d == null ? d : ok));
+        const { endAt: end, over: ended } = live.current;
+        if (!ended && end != null && Date.now() <= end) void prepareNextExercise(workspaceId);
     };
 
     const finish = () => {
@@ -401,7 +430,7 @@ export function SessionPlayer({ workspaceId }: { workspaceId: number }) {
                     <span className="player__timer-ic"><i />{PAUSE}{PLAY}</span>{clock(shown)}
                 </button>
                 <div className="player__trail" aria-label="Ответы">
-                    {marks.map((m, i) => <span key={i} className={`player__mark player__mark--${m}`} />)}
+                    {marks.map((m, i) => <span key={i} className={`player__mark player__mark--${m.mark}`} />)}
                     {current && done == null && <span className="player__mark player__mark--now" />}
                 </div>
                 <button type="button" className="player__finish" onClick={stop}>Завершить</button>
@@ -421,7 +450,8 @@ export function SessionPlayer({ workspaceId }: { workspaceId: number }) {
                     <div className="player__exercise">
                         <p className="player__unit">{current.targetName}</p>
                         <ActionsSlot.Provider value={slot}>
-                            <AnyExercise key={current.exercise.id} exercise={current.exercise} targetName={current.targetName} onDone={onDone} />
+                            <AnyExercise key={current.exercise.id} exercise={current.exercise} targetName={current.targetName} onDone={onDone}
+                                onRegrade={(ok) => regrade(current.exercise.id, ok)} onDispute={() => focusQuietly(nextButton.current)} />
                         </ActionsSlot.Provider>
                     </div>
                 )}
@@ -439,7 +469,7 @@ export function SessionPlayer({ workspaceId }: { workspaceId: number }) {
                 {/* Сюда задание выносит свои кнопки: «Проверить», счётчик, «Показать разбор». */}
                 <div ref={setSlot} className="player__slot" />
                 {done != null && (
-                    <button type="button" className="player__next" onClick={advance} ref={focusQuietly}>
+                    <button type="button" className="player__next" onClick={advance} ref={bindNext}>
                         {left < 0 ? 'Закончить' : 'Дальше'}
                     </button>
                 )}

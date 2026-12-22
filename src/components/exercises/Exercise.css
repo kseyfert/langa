@@ -14,6 +14,10 @@
 .exercise__mark { display: inline-flex; vertical-align: middle; margin-left: var(--s-1); color: var(--done); }
 .exercise__note { margin: 0; font-size: var(--t-xs); line-height: 1.5; }
 .exercise__answer { color: var(--warn); font-weight: 550; }
+/* Решение судьи по оспоренному пункту: «Засчитано» — доведено до конца (--done), «Вердикт прежний» — тихо. */
+.exercise__dispute { color: var(--ink-soft); font-weight: 550; }
+.exercise__dispute--ok { color: var(--done); }
+.exercise__dispute-error { color: var(--warn); }
 
 /* Блок действий экрана (design.md): линейка сверху, состояние слева, действие справа. */
 .exercise__actions { justify-content: space-between; margin-top: var(--s-3); padding-top: var(--s-3); border-top: var(--line); }

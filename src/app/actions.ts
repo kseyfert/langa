@@ -73,6 +73,15 @@ export async function checkExercise(exerciseId: number, answer: unknown): Promis
     }
 }
 
+/** Оспорить неверный пункт index проверенного gap или choice: судья засчитывает ответ или оставляет вердикт. */
+export async function disputeItem(exerciseId: number, index: number): Promise<Result<tasks.DisputeResult>> {
+    try {
+        return { ok: true, ...(await tasks.dispute(exerciseId, index)) };
+    } catch (e) {
+        return fail(e, 'Не получилось оспорить');
+    }
+}
+
 /** Разбор задания с эталоном — после «верно, но без нужной конструкции». */
 export async function revealExercise(exerciseId: number): Promise<Result<{ solution: Exercise }>> {
     try {

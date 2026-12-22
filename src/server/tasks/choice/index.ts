@@ -40,5 +40,17 @@ export const choice = {
     check: {
         by: 'key',
         score: (content, answer) => content.items.map((it, i) => answer[i] === it.correct),
+        // Варианты — все, по строке: судья видит, из чего выбирал ученик. Пустой ответ сюда не доходит (disputeProblem).
+        dispute: (content, i, answer) => {
+            const it = content.items[i];
+            const picked = it.options[answer[i] ?? -1] ?? '';
+            return {
+                sentence: it.text,
+                options: it.options.map((o) => `- ${o}`).join('\n'),
+                key: it.options[it.correct],
+                answer: picked,
+                filled: it.text.replace('___', `[${picked}]`),
+            };
+        },
     },
 } satisfies TaskType<'choice'>;

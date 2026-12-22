@@ -11,6 +11,7 @@ import { typeOf } from './registry';
 import { TaskError, type Generated } from './types';
 
 export { TaskError };
+export { dispute, type DisputeResult } from './dispute';
 
 /** То, что уходит клиенту: без ключей ответов. */
 export type ExerciseView = {

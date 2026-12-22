@@ -17,18 +17,21 @@ export async function workspaceContent(workspaceId: number): Promise<WorkspaceCo
     return { key: ws.key, ...readSettings(ws.key) };
 }
 
-/** Файлы промптов вызовов типа: генерация и, если тип проверяется моделью, проверка. */
-export function callsOf(type: Parameters<typeof typeOf>[0]): { call: 'generate' | 'grade'; names: [string, ...string[]] }[] {
+type Call = { call: 'generate' | 'grade' | 'dispute'; names: [string, ...string[]] };
+
+/** Файлы промптов вызовов типа: генерация; проверка, если тип проверяется моделью; судья, если тип можно оспорить. */
+export function callsOf(type: Parameters<typeof typeOf>[0]): Call[] {
     const def = typeOf(type);
     return [
         { call: 'generate', names: def.items > 1 ? ['generate', 'focus-repeat'] : ['generate'] },
-        ...(def.check.by === 'model' ? [{ call: 'grade' as const, names: ['grade-system', 'grade-user'] as [string, ...string[]] }] : []),
+        ...(def.check.by === 'model' ? [{ call: 'grade', names: ['grade-system', 'grade-user'] } satisfies Call] : []),
+        ...(def.check.by === 'key' && def.check.dispute ? [{ call: 'dispute', names: ['dispute'] } satisfies Call] : []),
     ];
 }
 
 /**
  * Проверка при старте сервера (instrumentation.node.ts): у каждой области из базы есть
- * content/<key>/workspace.yaml с допустимыми значениями, у каждого её типа — нужные md
+ * content/<key>/workspace.yaml с допустимыми значениями, у каждого её типа — нужные md (у gap и choice — и dispute.md)
  * с одной версией на вызов, а имена версий не повторяются между вызовами и областями; у области
  * без тем (topics: []) промпты генерации не используют {{topic}} — иначе подставилась бы пустая тема.
  * Иначе — ошибка со всеми проблемами сразу: сервер не должен стартовать с битым содержимым.

@@ -3,13 +3,15 @@ import { asc, desc, eq } from 'drizzle-orm';
 import { db } from '../db/client';
 import { exerciseAttempts, exercises } from '../db/schema';
 import { typeOf } from '../tasks/registry';
+import { applyDispute, statusOf, verdictOf } from './status';
 import {
     isOpenEvaluation,
-    type Answer, type Attempt, type ContentByType, type Evaluation, type Exercise, type ExerciseStatus,
-    type ExerciseType, type ExerciseWithAttempts, type PublicContentByType, type Verdict,
+    type Answer, type Attempt, type ContentByType, type Evaluation, type Exercise,
+    type ExerciseType, type ExerciseWithAttempts, type ItemDispute, type PublicContentByType,
 } from './types';
 
 export * from './types';
+export { disputeProblem, savedDispute, statusOf } from './status';
 
 type ExerciseRow = typeof exercises.$inferSelect;
 type AttemptRow = typeof exerciseAttempts.$inferSelect;
@@ -62,27 +64,6 @@ export function publicContent(ex: Exercise): PublicContentByType[ExerciseType] {
 }
 
 /**
- * Статус задания по оценке последней попытки — specs/exercise-spec.md §6. Не хранится:
- * завершённое задание новых попыток не принимает, так что последняя попытка его и определяет.
- */
-export function statusOf(attempts: readonly { seq: number; evaluation: Evaluation }[]): ExerciseStatus | null {
-    const last = attempts.reduce<(typeof attempts)[number] | null>((a, b) => (a && a.seq > b.seq ? a : b), null);
-    if (!last) return null;
-    const ev = last.evaluation;
-    if (!isOpenEvaluation(ev)) return ev.correct === ev.total ? 'accepted' : 'failed';
-    return ({ correct_target: 'accepted', incorrect: 'failed', correct_non_target: null } as const)[ev.verdict];
-}
-
-/**
- * Вердикт попытки для просмотра и фильтрации. У gap/choice — по пакету целиком;
- * рейтинг для них берёт долю верных из evaluation, а не это поле.
- */
-function verdictOf(evaluation: Evaluation): Verdict {
-    if (isOpenEvaluation(evaluation)) return evaluation.verdict;
-    return evaluation.correct === evaluation.total ? 'correct_target' : 'incorrect';
-}
-
-/**
  * Записывает попытку — в транзакции, со строкой задания под блокировкой,
  * чтобы две попытки не взяли один seq и не прошли мимо завершения.
  */
@@ -118,5 +99,28 @@ export async function addAttempt(
             })
             .returning();
         return toAttempt(row);
+    });
+}
+
+/**
+ * Записывает решение судьи по пункту закрытого задания (exercise-spec §4.2). Вызов модели — до,
+ * вне транзакции; здесь строка попытки под блокировкой и пересчёт от свежей оценки: параллельные
+ * оспаривания разных пунктов не затирают друг друга. Пункт уже оспорен параллельным запросом —
+ * ничего не пишется, отдаётся сохранённое решение. created_at и answer не меняются — рейтинг
+ * пересчитается из лога сам.
+ */
+export async function saveDispute(attemptId: number, index: number, dispute: ItemDispute): Promise<{ attempt: Attempt; dispute: ItemDispute }> {
+    return db().transaction(async (tx) => {
+        const [row] = await tx.select().from(exerciseAttempts).where(eq(exerciseAttempts.id, attemptId)).for('update');
+        if (!row) throw new Error(`Попытка ${attemptId} не найдена`);
+        if (isOpenEvaluation(row.evaluation)) throw new Error(`Попытка ${attemptId} — открытого задания, оспаривается только закрытое`);
+        const { evaluation, dispute: decided } = applyDispute(row.evaluation, index, dispute);
+        if (evaluation === row.evaluation) return { attempt: toAttempt(row), dispute: decided };
+        const [updated] = await tx
+            .update(exerciseAttempts)
+            .set({ evaluation, verdict: verdictOf(evaluation) })
+            .where(eq(exerciseAttempts.id, attemptId))
+            .returning();
+        return { attempt: toAttempt(updated), dispute: decided };
     });
 }

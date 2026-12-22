@@ -16,7 +16,8 @@
 | `publicContent(c)` | что уходит клиенту до проверки: без ключей, эталонов, объяснений и `focus` |
 | `sentences(c)` | готовые предложения задания с ответом в скобках — генератору как «уже было» |
 | `parseAnswer(raw, c)` | ответ клиента → ответ типа; не той формы — `TaskError` с текстом для пользователя |
-| `check` | `{ by: 'key', score(c, answer) }` — верно/неверно по пунктам (gap, choice) или `{ by: 'model', task(c) }` — значения описания задания для `grade-user.md`, с эталоном (rephrase, translate, free) |
+| `check` | `{ by: 'key', score(c, answer), dispute? }` — верно/неверно по пунктам (gap, choice, sound…) или `{ by: 'model', task(c) }` — значения описания задания для `grade-user.md`, с эталоном (rephrase, translate, free) |
+| `check.dispute(c, index, answer)` | необязательное, только у `by: 'key'`: значения описания пункта для `dispute.md` — текст, ключ (у choice — варианты и верный), ответ ученика, предложение с ответом. Есть — пункт можно оспорить (gap, choice; `exercise-spec.md` §4.2), нет — сервер отклоняет оспаривание (sound, stress, hear, stressear: ключ сверен словарём) |
 
 Связь «тип ↔ форма данных» — в `src/server/exercises/types.ts`: `ContentByType`, `PublicContentByType`, `AnswerByType`.
 
@@ -26,6 +27,7 @@
 - **Конвейер генерации** (`tasks/generate.ts`, `generate(type, unitId, { topic?, recent? })`) — один на все типы: юнит и его область (тип должен быть в её `types`), тема (случайная из `topics` области или из evals; тем нет — пустая строка), недавние задания (`variety.recent`, или из evals), план фокуса на `items` пунктов (с `focus-repeat.md`, если `items > 1`), загрузка промптов типа из `content/<key>/<type>/`, вызов модели со схемой типа, `normalize`, версия промпта. В `generate.md` подставляет общие значения — `book`, `section`, `number`, `title`, `guide`, `topic`, `seed`, `focus` (при `items > 1` — нумерованный план, иначе сам пункт), `recent` — и `generateValues` типа.
 - **Проверка** (`tasks/grade.ts`, `grade(def, unitId, content, answer)`) — выбор по `check.by`. По ключу — `ClosedEvaluation` из `score`. Моделью — вызов с `grade-system.md` (каталог книги) и `grade-user.md` (юнит, `check.task(c)`, ответ) из области юнита, общая схема ответа и нормализация в `OpenEvaluation`.
 - **Задания** (`tasks/index.ts`) — заготовка и выдача, `parseAnswer` → `grade` → запись попытки; трейсы и ошибки вызовов — `tasks/claude.ts`.
+- **Оспаривание** (`tasks/dispute.ts`, `dispute(exerciseId, index)`) — у типа с `check.dispute`: `dispute.md` из области юнита, общая схема ответа судьи, запись решения (`saveDispute`) и пересчёт оценки (`exercises/status.ts`).
 - **Содержимое области** (`src/server/content/`) — чтение и проверка `workspace.yaml` (`readSettings`, `workspaceContent(workspaceId)`), пути внутри `content/<key>/`, проверка при старте (`checkContent`).
 
 ## Содержимое области
@@ -41,6 +43,7 @@ content/<key>/
     focus-repeat.md         генерация, items > 1 — пометка повторного пункта плана ({{point}})
     grade-system.md         проверка, check.by: 'model' — инструкции с {{catalog}}
     grade-user.md           проверка, check.by: 'model' — значения check.task и {{answer}}
+    dispute.md              судья оспоренного пункта, check.dispute — значения check.dispute и юнит
     evals/
       generate-cases.yaml   случаи набора <type>-generate
       generate-judge.md     судья набора <type>-generate
@@ -57,7 +60,7 @@ content/<key>/
 
 Конфиг модели ученика и планировщика области — общие умолчания плюс `workspace.yaml` (`learner/config.ts`, `learnerConfig`); состояния юнитов считаются по конфигу их области.
 
-**Проверка при старте** (`checkContent`, из `src/instrumentation.node.ts`): у каждой области из базы есть `content/<key>/workspace.yaml`, значения — в диапазонах `rating-model.md` §0 (`series` — целое 1–5; лестница пустая или: `fromM` и `difficulty` по неубыванию, `levelCap` выше `difficulty`; у типов группы совпадают `difficulty`, `levelCap`, `memoryWeight`, `easy`; у первого типа `fromM` 0), у каждого типа из `types` — нужные md с одной версией на вызов, имена версий не повторяются; при пустом `topics` в промптах генерации нет `{{topic}}`. Иначе — сообщение со всеми проблемами и выход с кодом 1: сервер не стартует. Предупреждения (сервер стартует): guide без нужного числа пунктов «## Употребление»; значения `units.types` не из типов области — «область, номер юнита, лишний тип».
+**Проверка при старте** (`checkContent`, из `src/instrumentation.node.ts`): у каждой области из базы есть `content/<key>/workspace.yaml`, значения — в диапазонах `rating-model.md` §0 (`series` — целое 1–5; лестница пустая или: `fromM` и `difficulty` по неубыванию, `levelCap` выше `difficulty`; у типов группы совпадают `difficulty`, `levelCap`, `memoryWeight`, `easy`; у первого типа `fromM` 0), у каждого типа из `types` — нужные md с одной версией на вызов (у типа с `check.dispute` — и `dispute.md`), имена версий не повторяются; при пустом `topics` в промптах генерации нет `{{topic}}`. Иначе — сообщение со всеми проблемами и выход с кодом 1: сервер не стартует. Предупреждения (сервер стартует): guide без нужного числа пунктов «## Употребление»; значения `units.types` не из типов области — «область, номер юнита, лишний тип».
 
 ## Добавить новый тип
 
@@ -75,7 +78,7 @@ content/<key>/
 Область может существовать без типов: `types: []` (и `topics: []`) в `workspace.yaml`. Она видна в каталоге — юниты, guide, отметка «в работе», — но заданий по ней нет: планировщик возвращает null, плеера сессии и ▶ с выбором типа у юнитов нет. Так заводят область, у которой юниты и guide появляются в базе раньше промптов и evals (`content/vocabulary-in-use/`). Первый подключённый тип — с `fromM: 0`.
 
 1. **`workspace.yaml`** — строка в `types` на место по сложности: `fromM` (с какого освоения его давать; тот же, что у соседа, — группа с ним, константы те же) и константы `difficulty`, `levelCap`, `memoryWeight`, `easy` в диапазонах `rating-model.md` §0; соседям при необходимости поправить `fromM`.
-2. **Промпты** — `content/<key>/<type>/`: `generate.md` (и `focus-repeat.md` при `items > 1`, `grade-system.md` и `grade-user.md` у проверки моделью) под материал области; версии — с префиксом области (`<key>/<type>-gen-v1`). Правила, которые они требуют, — в `content/<key>/README.md`.
+2. **Промпты** — `content/<key>/<type>/`: `generate.md` (и `focus-repeat.md` при `items > 1`, `grade-system.md` и `grade-user.md` у проверки моделью, `dispute.md` у типа с `check.dispute`) под материал области; версии — с префиксом области (`<key>/<type>-gen-v1`, `<key>/<type>-dispute-v1`). Правила, которые они требуют, — в `content/<key>/README.md`.
 3. **Evals и судья** — `content/<key>/<type>/evals/`: `generate-cases.yaml` и `generate-judge.md`, у проверки моделью — `grade-cases.yaml` (задания и ответы с ожиданиями); порядок — `architecture.md`, «Evals».
 4. **Проверка** — `npm run build` и старт сервера: `checkContent` скажет, чего не хватает; `npm run eval -- <набор> <key> --dry-run` — случаи читаются.
 5. **Базовый прогон** — `npm run eval -- <набор> <key> --repeat 3 --report` по каждому набору; отчёт — база, с которой сравниваются следующие версии.

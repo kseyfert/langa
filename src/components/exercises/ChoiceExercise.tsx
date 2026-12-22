@@ -4,14 +4,17 @@ import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent 
 import { Icon } from '@/components/Icon';
 import type { PublicContentByType } from '@/server/exercises/types';
 import { CheckActions } from './CheckActions';
+import { DisputeTail, hasDisputeTail } from './Dispute';
 import { useClosedCheck } from './useClosedCheck';
 import './Exercise.css';
 import './ChoiceExercise.css';
 
 /** Выбор варианта: варианты — переключателем под предложением, выбранный встаёт в пропуск. */
-export function ChoiceExercise({ exerciseId, content, onDone }: { exerciseId: number; content: PublicContentByType['choice']; onDone?: (ok: boolean) => void }) {
+export function ChoiceExercise({ exerciseId, content, onDone, onRegrade, onDispute }: {
+    exerciseId: number; content: PublicContentByType['choice']; onDone?: (ok: boolean) => void; onRegrade?: (ok: boolean) => void; onDispute?: () => void;
+}) {
     const [picked, setPicked] = useState<(number | null)[]>(() => content.items.map(() => null));
-    const { checked, error, busy, submit } = useClosedCheck(exerciseId, 'choice', onDone);
+    const { checked, error, busy, submit, disputes } = useClosedCheck(exerciseId, 'choice', onDone, onRegrade, onDispute);
     const formId = useId();
 
     const form = useRef<HTMLFormElement>(null);
@@ -51,6 +54,10 @@ export function ChoiceExercise({ exerciseId, content, onDone }: { exerciseId: nu
                     const res = result?.items[i];
                     const sol = checked?.solution.items[i];
                     const p = picked[i];
+                    // Как у gap: решение судьи заменяет объяснение генератора.
+                    const explain = res?.dispute?.explain_ru ?? sol?.explain_ru;
+                    // Засчитанный выбор — верный, даже если ключ другой: зелёный он, а не вариант ключа.
+                    const right = res?.dispute?.accepted ? p : sol?.correct;
                     return (
                         <li key={i} className={`exercise__item${res ? (res.correct ? ' exercise__item--ok' : ' exercise__item--bad') : ''}`}>
                             <span className="exercise__num mono">{String(i + 1).padStart(2, '0')}</span>
@@ -66,7 +73,7 @@ export function ChoiceExercise({ exerciseId, content, onDone }: { exerciseId: nu
                                 <div className="choice pick__opts" role="radiogroup" aria-label={`Пункт ${i + 1}`}
                                     tabIndex={0} onKeyDown={(e) => onKeyDown(e, i)}>
                                     {it.options.map((o, j) => {
-                                        const mark = sol ? (j === sol.correct ? ' pick__opt--right' : j === p ? ' pick__opt--wrong' : '') : '';
+                                        const mark = sol ? (j === right ? ' pick__opt--right' : j === p ? ' pick__opt--wrong' : '') : '';
                                         return (
                                             <button key={j} type="button" role="radio" aria-checked={p === j} disabled={!!checked}
                                                 className={`choice__opt${p === j ? ' choice__opt--on' : ''}${mark}`}
@@ -76,7 +83,12 @@ export function ChoiceExercise({ exerciseId, content, onDone }: { exerciseId: nu
                                         );
                                     })}
                                 </div>
-                                {sol?.explain_ru && <p className="exercise__note muted">{sol.explain_ru}</p>}
+                                {res && (explain || hasDisputeTail(res)) && (
+                                    <p className="exercise__note">
+                                        {explain && <span className="muted">{explain}</span>}
+                                        <DisputeTail item={res} disputes={disputes} lead={!!explain} />
+                                    </p>
+                                )}
                             </div>
                         </li>
                     );
