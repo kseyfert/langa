@@ -16,7 +16,14 @@
     container: dict / inline-size;
     /* Не выше окна браузера: прокручивается середина, верх и кнопки на месте. */
     max-height: calc(100dvh - 2 * var(--s-4));
+    /* Не в фокусе и без мыши — полупрозрачное: окно стоит рядом с чтением и не должно тянуть взгляд.
+       Фокус внутри (в том числе в iframe YouGlish) или мышь над окном — полностью. */
+    opacity: 0.75;
+    transition: opacity 200ms ease;
 }
+.dict__shell:hover, .dict__shell:focus-within { opacity: 1; }
+/* Без наведения (телефон) панель открывают нажатием — она нужна сейчас, прозрачность только мешала бы. */
+@media (hover: none) { .dict__shell { opacity: 1; } }
 
 @media (min-width: 1160px) {
     .dict { top: var(--s-4); }

@@ -11,6 +11,7 @@ type YGWidget = {
     previous(): void;
     next(): void;
     replay(): void;
+    play(): void;
     pause(): void;
     setSpeed(rate: number): void;
     close(): void;
@@ -152,6 +153,11 @@ export function useYouglish(YG: YGApi, frame: RefObject<HTMLDivElement | null>, 
     const [total, setTotal] = useState<number | null>(null);
     const [speed, setSpeed] = useState(1);
     const speedRef = useRef(speed);
+    // Играет ли видео по воле пользователя: нажал ▶ в плеере — новые примеры и слова идут сами, поставил
+    // на паузу — стоят. YouGlish без автозапуска останавливает каждый новый ролик, а YouTube на смене ролика
+    // шлёт свои паузы — поэтому намерение помнится здесь, а паузы во время смены (changing) не считаются.
+    const playing = useRef(false);
+    const changing = useRef(false);
     const on = useRef(events);
     on.current = events;
 
@@ -173,13 +179,28 @@ export function useYouglish(YG: YGApi, frame: RefObject<HTMLDivElement | null>, 
                 onVideoChange: () => {
                     setCaption('');
                     if (speedRef.current !== 1) w.setSpeed(speedRef.current);
+                    if (!playing.current) return;
+                    // Ролик может быть ещё не готов: play — сразу и ещё раз, когда YouTube его подготовил (5 / -1).
+                    changing.current = true;
+                    resume();
                 },
                 onCaptionChange: (e: { caption: string }) => setCaption(e.caption),
-                // 1 — видео пошло (состояния — как у плеера YouTube).
-                onPlayerStateChange: (e: { state: number }) => { if (e.state === 1) on.current.onPlay?.(); },
+                // Состояния — как у плеера YouTube: 1 играет, 2 пауза, 0 конец, -1 / 5 ролик загружен, но не идёт.
+                onPlayerStateChange: (e: { state: number }) => {
+                    if (e.state === 1) {
+                        playing.current = true;
+                        changing.current = false;
+                        on.current.onPlay?.();
+                    } else if (e.state === 2 && !changing.current) {
+                        playing.current = false;
+                    } else if ((e.state === 5 || e.state === -1) && changing.current) {
+                        resume();
+                    }
+                },
             },
         });
         widget.current = w;
+        const resume = () => { try { w.play(); } catch { /* плеер ещё не готов — повторит следующее состояние */ } };
         return () => {
             try { w.close(); } catch { /* виджет уже снят вместе с разметкой */ }
             host.replaceChildren();
@@ -204,7 +225,12 @@ export function useYouglish(YG: YGApi, frame: RefObject<HTMLDivElement | null>, 
         previous: () => widget.current?.previous(),
         next: () => widget.current?.next(),
         replay: () => widget.current?.replay(),
-        pause: () => { try { widget.current?.pause(); } catch { /* плеер ещё не готов */ } },
+        // Пауза снаружи («Убрать», запуск звука) — тоже воля пользователя: следующий пример не пойдёт сам.
+        pause: () => {
+            playing.current = false;
+            changing.current = false;
+            try { widget.current?.pause(); } catch { /* плеер ещё не готов */ }
+        },
     };
 }
 
