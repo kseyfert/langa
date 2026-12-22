@@ -7,6 +7,7 @@ import type { Exercise, OpenEvaluation } from '@/server/exercises/types';
 import { ExerciseActions } from './ExerciseActions';
 import { OpenAttempt } from './OpenAttempt';
 import './Exercise.css';
+import { focusQuietly } from '@/components/focusQuietly';
 import './OpenExercise.css';
 
 type Done = { answer: string; evaluation: OpenEvaluation };
@@ -49,7 +50,7 @@ export function OpenExercise({ exerciseId, instructions, task, targetName, lengt
     // Форма при этом не перемонтируется, поэтому autoFocus не годится.
     const answer = useRef<HTMLTextAreaElement>(null);
     useEffect(() => {
-        if (showForm) answer.current?.focus({ preventScroll: true });
+        if (showForm) focusQuietly(answer.current);
     }, [showForm, attempts.length]);
 
     // Считается то же, что уйдёт на проверку, — без пробелов по краям.

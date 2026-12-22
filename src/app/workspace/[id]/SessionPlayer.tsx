@@ -10,6 +10,7 @@ import type { ExerciseView } from '@/server/tasks';
 import { nextSessionExercise, prepareNextExercise, sessionSummary } from '@/app/actions';
 import { PLANNER_CONFIG } from '@/server/learner/planner';
 import { SessionSummary } from './SessionSummary';
+import { focusQuietly } from '@/components/focusQuietly';
 import './SessionPlayer.css';
 
 const TIMES = PLANNER_CONFIG.SESSION_OPTIONS;
@@ -64,9 +65,8 @@ function pinToTop(player: HTMLElement) {
     });
 }
 
-// Фокус на кнопку без прокрутки к ней: autoFocus дотягивал бы окно до низа рамки
-// мимо pinToTop. Вне компонента — чтобы ref не менялся и фокус ставился один раз, при появлении.
-const focusQuietly = (el: HTMLElement | null) => el?.focus({ preventScroll: true });
+// Фокус на кнопку — focusQuietly, без прокрутки к ней: autoFocus дотягивал бы окно до низа рамки
+// мимо pinToTop. Функция вне компонента — чтобы ref не менялся и фокус ставился один раз, при появлении.
 
 const PLAY = <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.5 2.4v11.2L13.2 8z" /></svg>;
 const PAUSE = <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3.5" y="2.5" width="3" height="11" rx="1" /><rect x="9.5" y="2.5" width="3" height="11" rx="1" /></svg>;

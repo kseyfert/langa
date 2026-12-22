@@ -211,3 +211,9 @@
 @media (prefers-reduced-motion: reduce) {
     .player__wait::before, .player__timer i { animation: none; }
 }
+
+/* Уже 940px круглая кнопка словарика (правый нижний угол окна) встаёт над правым краем рамки —
+   «Дальше» отодвинут от края на её ширину с зазором, чтобы не уйти под неё при любой прокрутке. */
+@media (max-width: 939.98px) {
+    .player__bottom { padding-right: calc(var(--s-6) + var(--s-2)); }
+}

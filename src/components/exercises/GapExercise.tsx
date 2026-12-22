@@ -7,6 +7,7 @@ import { CheckActions } from './CheckActions';
 import { DisputeTail } from './Dispute';
 import { useClosedCheck } from './useClosedCheck';
 import './Exercise.css';
+import { focusQuietly } from '@/components/focusQuietly';
 import './GapExercise.css';
 
 /** Задание на пропуски: предложение с полем на месте ___, проверка — один раз. */
@@ -19,7 +20,7 @@ export function GapExercise({ exerciseId, content, onDone, onRegrade, onDispute 
 
     const form = useRef<HTMLFormElement>(null);
     // Сразу можно печатать в первый пропуск; прокрутку не трогаем — задание и так на виду.
-    useEffect(() => form.current?.querySelector<HTMLInputElement>('.gap__input')?.focus({ preventScroll: true }), []);
+    useEffect(() => focusQuietly(form.current?.querySelector<HTMLInputElement>('.gap__input') ?? null), []);
 
     const onSubmit = (e: FormEvent) => {
         e.preventDefault();

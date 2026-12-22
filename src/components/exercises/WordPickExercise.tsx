@@ -7,6 +7,7 @@ import { CheckActions } from './CheckActions';
 import { useClosedCheck } from './useClosedCheck';
 import './Exercise.css';
 import './ChoiceExercise.css';
+import { focusQuietly } from '@/components/focusQuietly';
 import './WordPickExercise.css';
 
 type Pickable = 'sound' | 'stress' | 'hear' | 'stressear';
@@ -96,7 +97,7 @@ export function WordPickExercise(props: Props) {
     };
 
     const groups = () => form.current?.querySelectorAll<HTMLElement>('.pick__opts') ?? [];
-    useEffect(() => groups()[0]?.focus({ preventScroll: true }), []);
+    useEffect(() => focusQuietly(groups()[0] ?? null), []);
 
     // Как у choice: цифра — выбрать и перейти, Enter — перейти, Cmd/Ctrl+Enter — проверить.
     const onKeyDown = (e: KeyboardEvent<HTMLElement>, i: number) => {

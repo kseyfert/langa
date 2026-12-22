@@ -14,7 +14,7 @@ type YGWidget = {
     setSpeed(rate: number): void;
     close(): void;
 };
-type YGApi = { Widget: new (id: string, options: Record<string, unknown>) => YGWidget };
+export type YGApi = { Widget: new (id: string, options: Record<string, unknown>) => YGWidget };
 declare global {
     interface Window {
         onYouglishAPIReady?: () => void;
@@ -39,7 +39,7 @@ const SPEEDS = [0.75, 1];
 
 // Скрипт YouGlish — один раз на страницу и только после первого нажатия: до него от YouGlish не грузится ничего.
 let youglish: Promise<YGApi> | null = null;
-function loadYouglish(): Promise<YGApi> {
+export function loadYouglish(): Promise<YGApi> {
     youglish ??= new Promise((resolve, reject) => {
         window.onYouglishAPIReady = () => resolve(window.YG!);
         const s = document.createElement('script');
@@ -139,9 +139,9 @@ function WordPicker({ items, pick, onPick }: { items: YouglishItem[]; pick: numb
 
 /**
  * Виджет на список слов (абзац из ссылок YouGlish): переключатель слов в шапке, выбрано первое.
- * Скорость одна на виджет и переживает смену слова и примера.
+ * Скорость одна на виджет и переживает смену слова и примера. Он же — в карточке словарика.
  */
-function Youglish({ YG, items }: { YG: YGApi; items: YouglishItem[] }) {
+export function Youglish({ YG, items, videoHeight = YOUGLISH_VIDEO_HEIGHT }: { YG: YGApi; items: YouglishItem[]; videoHeight?: number }) {
     const frame = useRef<HTMLDivElement>(null);
     const widget = useRef<YGWidget | null>(null);
     const [pick, setPick] = useState(0);
@@ -238,7 +238,7 @@ function Youglish({ YG, items }: { YG: YGApi; items: YouglishItem[] }) {
                 </span>
             </p>
             {/* iframe YouGlish, обрезанный по плееру. */}
-            <div ref={frame} className="yg__frame" style={{ height: YOUGLISH_VIDEO_HEIGHT }} />
+            <div ref={frame} className="yg__frame" style={{ height: videoHeight }} />
         </div>
     );
 }

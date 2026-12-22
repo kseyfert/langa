@@ -88,6 +88,17 @@ function cachePath(a: SoundSource): string {
     return path.join(CACHE_DIR, `${crypto.createHash('sha256').update(key).digest('hex').slice(0, 32)}.${extOf(a)}`);
 }
 
+/**
+ * Файл кэша по имени — для адреса звука словарика: только имя, которое кэш сам даёт (32 hex и известное
+ * расширение), и только готовый файл. Иначе null: по адресу не достать ничего, кроме кэша.
+ */
+export function cachedFile(name: string): string | null {
+    const m = /^[0-9a-f]{32}\.([a-z0-9]+)$/.exec(name);
+    if (!m || !(m[1] in CONTENT_TYPES)) return null;
+    const file = path.join(CACHE_DIR, name);
+    return fs.existsSync(file) ? file : null;
+}
+
 const pending = new Map<string, Promise<string>>();
 
 /** Файл звука по описанию: из кэша или только что сделанный. Одновременные запросы одного звука делают его один раз. */

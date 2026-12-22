@@ -7,6 +7,7 @@ import { CheckActions } from './CheckActions';
 import { DisputeTail, hasDisputeTail } from './Dispute';
 import { useClosedCheck } from './useClosedCheck';
 import './Exercise.css';
+import { focusQuietly } from '@/components/focusQuietly';
 import './ChoiceExercise.css';
 
 /** Выбор варианта: варианты — переключателем под предложением, выбранный встаёт в пропуск. */
@@ -26,7 +27,7 @@ export function ChoiceExercise({ exerciseId, content, onDone, onRegrade, onDispu
 
     const groups = () => form.current?.querySelectorAll<HTMLElement>('.pick__opts') ?? [];
     // Сразу можно отвечать с клавиатуры; прокрутку не трогаем — задание и так на виду.
-    useEffect(() => groups()[0]?.focus({ preventScroll: true }), []);
+    useEffect(() => focusQuietly(groups()[0] ?? null), []);
 
     // Цифра — выбрать вариант и перейти к следующему предложению, Enter — просто
     // перейти, Cmd/Ctrl+Enter — проверить.

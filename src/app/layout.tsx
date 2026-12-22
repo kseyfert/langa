@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
+import { Dictionary } from '@/components/dictionary/Dictionary';
 import { Nav } from '@/components/Nav';
 import { User } from '@/components/User';
 import '@/styles/base.css';
@@ -21,6 +22,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
                     </header>
                     <main>{children}</main>
                 </div>
+                {/* В layout, а не на странице: состояние словарика живёт между переходами. */}
+                <Dictionary />
             </body>
         </html>
     );

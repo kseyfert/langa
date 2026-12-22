@@ -96,3 +96,15 @@ h2 {
 .choice__opt:first-child { border-left: 0; }
 .choice__opt:hover:not(.choice__opt--on):not(:disabled) { background: var(--paper-deep); color: var(--ink); }
 .choice__opt--on { color: var(--ink); font-weight: 600; background: var(--paper-deep); }
+
+/* Колонка и виджет словарика (design.md, «Словарик») — исключение из «одной колонки по центру».
+   1160–1419px: справа от колонки виджет 240px через 16px, и пара (860 + 16 + 240) стоит по центру —
+   колонка сдвинута влево, одинаково на всех страницах. От 1420px виджет помещается в правом поле,
+   колонка снова по центру. */
+@media (min-width: 1160px) and (max-width: 1419.98px) {
+    .app { margin-left: calc((100% - 1116px) / 2); margin-right: auto; }
+}
+/* Уже 1160px — круглая кнопка словарика в правом нижнем углу: конец страницы не уходит под неё. */
+@media (max-width: 1159.98px) {
+    .app { padding-bottom: calc(var(--s-7) + var(--s-6)); }
+}

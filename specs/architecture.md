@@ -132,7 +132,8 @@ function nextExercise(units: PlannerUnit[], exercises: PlannerExercise[], attemp
 
 ### Словарик
 - **Отдельный модуль, не рабочая область** (`dictionary-spec.md`): запись — токен и одно значение (`dictionary_entries`), разбор ввода моделью в кандидатов, карточка вторым вызовом, британская транскрипция из Britfone или phonemizer, звук из всех доступных источников — Wiktionary (UK), Merriam-Webster Learner's (US, `MERRIAM_WEBSTER_KEY`), Piper. Юниты, планировщик и модель ученика его не видят: одно задание области привязано к одному юниту, а новые юниты всегда идут первыми.
-- Сейчас — данные и серверная логика (`src/server/dictionary/`); интерфейс, server actions и задания — позже.
+- Данные и серверная логика — `src/server/dictionary/`; виджет на всех страницах (`src/components/dictionary/`, в корневом layout) разбирает ввод и показывает карточки без записи (`dictionary-spec.md` §9). Запись из интерфейса и задания — позже.
+- **Запросы виджета — route handlers (`src/app/api/dictionary/`), а не server actions.** Next отправляет server actions одного клиента по очереди: сборка карточек (несколько вызовов модели по 5–10 с) встала бы перед проверкой ответа и «Дальше» в сессии. `fetch` к route handler идёт мимо этой очереди.
 
 ### Синтез речи
 - **В приложении, без Python и отдельного процесса.** Синтез — `sherpa-onnx-node` (нативный аддон с готовыми сборками darwin-arm64 и linux-x64; модели Piper VITS), фонемы — `phonemizer` (espeak-ng в WASM). sherpa-onnx 2.x сам текст не фонемизирует: фонемы phonemizer подаются в `generationConfig.phonemeCodepoints`. Это те же фонемы, что сверяются с Britfone (`exercise-spec.md` §4.2): проверка звука и озвучка — из одного источника. Голос espeak для фонемизации — строго из `.onnx.json` модели (`espeak.voice`). Оба пакета — в `serverExternalPackages` (`next.config.ts`).
@@ -212,7 +213,7 @@ function nextExercise(units: PlannerUnit[], exercises: PlannerExercise[], attemp
 
 ### Прочее
 - Пул заранее сгенерированных заданий (`exercise-spec.md` §9).
-- Словарик: интерфейс и server actions, повторение и задания по записям, правка и удаление записей (`dictionary-spec.md` §1).
+- Словарик: запись из виджета («Сохранить», сборка карточек в фоне), повторение и задания по записям, правка и удаление записей (`dictionary-spec.md` §1).
 - Evals судьи оспаривания: набора нет, `dispute-v1` проверен разовым прогоном по случаям (2026-12-22). Решения судьи копятся в `evaluation.items[i].dispute` — по ним видно, часто ли ключ gap/choice ошибается.
 - Оспаривание открытых ответов: нужно ли, и с каким входом (комментарий ученика?).
 - Колонка `exercise_attempts.verdict` допускает null — можно сделать not null.
