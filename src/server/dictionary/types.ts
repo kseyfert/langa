@@ -34,9 +34,6 @@ export type ParseWarning = { message_ru: string; correction: string };
 
 export type ParseResult = { candidates: Candidate[]; warning: ParseWarning | null; model: string; promptVersion: string };
 
-/** Что сохранить: выбранные кандидаты или ввод целиком как фразу. */
-export type Selection = { whole: true } | { whole?: false; candidates: Pick<Candidate, 'token' | 'type' | 'meaning_ru'>[] };
-
 /** Запись до вставки: всё, кроме id и времени. */
 export type NewEntry = {
     token: string;

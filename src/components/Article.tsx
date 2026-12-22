@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from '@/components/Icon';
 import type { YouglishItem } from '@/server/catalog/article';
@@ -11,6 +11,7 @@ type YGWidget = {
     previous(): void;
     next(): void;
     replay(): void;
+    pause(): void;
     setSpeed(rate: number): void;
     close(): void;
 };
@@ -137,18 +138,22 @@ function WordPicker({ items, pick, onPick }: { items: YouglishItem[]; pick: numb
     );
 }
 
+/** Пауза и запуск видео: для словарика, где одновременно играет что-то одно. */
+type YGEvents = { onPlay?: () => void };
+
 /**
- * Виджет на список слов (абзац из ссылок YouGlish): переключатель слов в шапке, выбрано первое.
- * Скорость одна на виджет и переживает смену слова и примера. Он же — в карточке словарика.
+ * Виджет YouGlish в host (div): поиск query, субтитр, число найденного, скорость (держится при смене
+ * примера и слова), управление. Разметку вокруг рисует вызывающий: статья и словарик — свою.
+ * Новый query — новый поиск; тот же — нет.
  */
-export function Youglish({ YG, items, videoHeight = YOUGLISH_VIDEO_HEIGHT }: { YG: YGApi; items: YouglishItem[]; videoHeight?: number }) {
-    const frame = useRef<HTMLDivElement>(null);
+export function useYouglish(YG: YGApi, frame: RefObject<HTMLDivElement | null>, query: { word: string; accent?: string | null }, events: YGEvents = {}) {
     const widget = useRef<YGWidget | null>(null);
-    const [pick, setPick] = useState(0);
     const [caption, setCaption] = useState('');
     const [total, setTotal] = useState<number | null>(null);
     const [speed, setSpeed] = useState(1);
     const speedRef = useRef(speed);
+    const on = useRef(events);
+    on.current = events;
 
     useEffect(() => {
         // widget.js заменяет свой элемент через outerHTML — поэтому ему отдаётся не узел React, а вложенный.
@@ -170,6 +175,8 @@ export function Youglish({ YG, items, videoHeight = YOUGLISH_VIDEO_HEIGHT }: { Y
                     if (speedRef.current !== 1) w.setSpeed(speedRef.current);
                 },
                 onCaptionChange: (e: { caption: string }) => setCaption(e.caption),
+                // 1 — видео пошло (состояния — как у плеера YouTube).
+                onPlayerStateChange: (e: { state: number }) => { if (e.state === 1) on.current.onPlay?.(); },
             },
         });
         widget.current = w;
@@ -178,20 +185,44 @@ export function Youglish({ YG, items, videoHeight = YOUGLISH_VIDEO_HEIGHT }: { Y
             host.replaceChildren();
             widget.current = null;
         };
-    }, [YG]);
+    }, [YG, frame]);
 
+    const { word, accent } = query;
     useEffect(() => {
-        const { word, accent } = items[pick];
         setCaption('');
         setTotal(null);
         widget.current?.fetch(word, 'english', accent ?? undefined);
-    }, [YG, items, pick]);
+    }, [YG, word, accent]);
 
     const pickSpeed = (s: number) => {
         setSpeed(s);
         speedRef.current = s;
         widget.current?.setSpeed(s);
     };
+    return {
+        caption, total, speed, pickSpeed,
+        previous: () => widget.current?.previous(),
+        next: () => widget.current?.next(),
+        replay: () => widget.current?.replay(),
+        pause: () => { try { widget.current?.pause(); } catch { /* плеер ещё не готов */ } },
+    };
+}
+
+/** Субтитр с искомым словом-маркером: класс маркера — у вызывающего. */
+export function Caption({ caption, total, markClass }: { caption: string; total: number | null; markClass: string }) {
+    return caption
+        ? <>{captionParts(caption).map((part, i) => (i % 2 ? <mark key={i} className={markClass}>{part}</mark> : part))}</>
+        : <>{total === null ? 'Ищу примеры…' : total === 0 ? 'Примеров не нашлось.' : ''}</>;
+}
+
+/**
+ * Виджет на список слов (абзац из ссылок YouGlish): переключатель слов в шапке, выбрано первое.
+ * Скорость одна на виджет и переживает смену слова и примера.
+ */
+export function Youglish({ YG, items }: { YG: YGApi; items: YouglishItem[] }) {
+    const frame = useRef<HTMLDivElement>(null);
+    const [pick, setPick] = useState(0);
+    const { caption, total, speed, pickSpeed, previous, next, replay } = useYouglish(YG, frame, items[pick]);
     const found = total !== 0;
 
     return (
@@ -208,15 +239,15 @@ export function Youglish({ YG, items, videoHeight = YOUGLISH_VIDEO_HEIGHT }: { Y
                 {/* Управление — одной группой у правого края: не влезло рядом со словами — переносится целиком. */}
                 <span className="yg__controls">
                     <button type="button" className="icon-btn" title="Предыдущий пример" aria-label="Предыдущий пример"
-                        disabled={!found} onClick={() => widget.current?.previous()}>
+                        disabled={!found} onClick={previous}>
                         <Icon name="prev" />
                     </button>
                     <button type="button" className="icon-btn" title="Следующий пример" aria-label="Следующий пример"
-                        disabled={!found} onClick={() => widget.current?.next()}>
+                        disabled={!found} onClick={next}>
                         <Icon name="next" />
                     </button>
                     <button type="button" className="icon-btn" title="Ещё раз" aria-label="Ещё раз"
-                        disabled={!found} onClick={() => widget.current?.replay()}>
+                        disabled={!found} onClick={replay}>
                         <Icon name="regen" />
                     </button>
                     <span className="choice yg__speed" role="radiogroup" aria-label="Скорость">
@@ -232,13 +263,11 @@ export function Youglish({ YG, items, videoHeight = YOUGLISH_VIDEO_HEIGHT }: { Y
             {/* Место — всегда на две строки: субтитры меняются, а виджет не прыгает. Текст прижат вниз, к видео. */}
             <p className={`yg__caption${caption ? '' : ' yg__caption--empty'}`} aria-live="polite">
                 <span className="yg__caption-text">
-                    {caption
-                        ? captionParts(caption).map((part, i) => (i % 2 ? <mark key={i} className="yg__mark">{part}</mark> : part))
-                        : total === null ? 'Ищу примеры…' : total === 0 ? 'Примеров не нашлось.' : ''}
+                    <Caption caption={caption} total={total} markClass="yg__mark" />
                 </span>
             </p>
             {/* iframe YouGlish, обрезанный по плееру. */}
-            <div ref={frame} className="yg__frame" style={{ height: videoHeight }} />
+            <div ref={frame} className="yg__frame" style={{ height: YOUGLISH_VIDEO_HEIGHT }} />
         </div>
     );
 }

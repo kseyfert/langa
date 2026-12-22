@@ -1,54 +1,34 @@
-/* Виджет словарика (design.md, «Словарик») — три режима по ширине окна, только на CSS: при загрузке
-   ничего не прыгает. Ширины 240–340 и пороги 1160 / 1420 — от колонки .app в 860px: в правом поле
-   виджету нужно не меньше 240px и по 16px с боков. Сдвиг колонки — в App.css. */
+/* Виджет словарика (design.md, «Словарик») — второе исключение из «бумаги» после плеера: одно окно
+   на --paper-lift со скруглением --radius-lg и тенью --shadow-lift во всех состояниях, капсулы, свои
+   цвета маркера и своё движение. Раскладка по ширине окна — только на CSS, при загрузке ничего не
+   прыгает: от 1420px — в правом поле (240–340px), 1160–1419 — справа 240px (колонка сдвинута в
+   App.css), уже — круглая кнопка и панель над ней. Ширины и пороги — от колонки .app в 860px. */
 
 /* Обёртка — только для общего onKeyDown: на раскладку не влияет. */
 .dict-root { display: contents; }
 
-.dict {
-    position: fixed; z-index: 10;
-    display: flex; flex-direction: column; gap: var(--s-2);
-    /* Не выше окна: прокручивается результат, поле ввода всегда видно. */
+.dict { position: fixed; z-index: 10; }
+.dict__shell {
+    position: relative;   /* для гаснущей копии ушедшего содержимого (motion.ts, ghost) */
+    display: flex; flex-direction: column;
+    overflow: hidden;
+    background: var(--paper-lift); border-radius: var(--radius-lg); box-shadow: var(--shadow-lift);
+    container: dict / inline-size;
+    /* Не выше окна браузера: прокручивается середина, верх и кнопки на месте. */
     max-height: calc(100dvh - 2 * var(--s-4));
 }
-.dict__head { display: flex; align-items: center; justify-content: space-between; }
-.dict__title {
-    margin: 0; font-size: var(--t-xs); font-weight: 500; text-transform: uppercase; letter-spacing: 0.06em;
-    color: var(--ink-soft);
-}
-.dict__field { width: 100%; resize: none; line-height: 1.5; flex: none; }
-.dict__ask { display: flex; justify-content: flex-end; flex: none; }
-/* Пока разбирает — подпись прозрачна, но держит ширину; спиннер по центру кнопки. */
-.dict__parse { position: relative; }
-.dict__parse--busy { cursor: progress; }
-.dict__parse--busy .dict__parse-label { visibility: hidden; }
-.dict__parse .spinner { position: absolute; inset: 0; margin: auto; }
-.dict__body {
-    flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
-    display: flex; flex-direction: column; gap: var(--s-3);
-    font-size: var(--t-sm);
-}
-.dict__body > * { margin: 0; }
-.dict__note { margin: 0; }
 
-/* Широкое окно — в правом поле, бумага и линейки, без тени и подложки (не карточка). Линейка слева
-   отделяет виджет от колонки, как линейки отделяют разделы. */
 @media (min-width: 1160px) {
-    .dict { top: var(--s-4); padding-left: var(--s-4); border-left: var(--line); }
-    /* .dict — чтобы перебить .icon-btn из App.css при любом порядке файлов. */
-    .dict-fab, .dict .dict__close { display: none; }
+    .dict { top: var(--s-4); }
+    .dict-fab { display: none; }
 }
-/* От 1420px колонка по центру, виджет — в правом поле, по месту, 240–340px. */
 @media (min-width: 1420px) {
     .dict { left: calc(50% + 430px + var(--s-4)); width: clamp(240px, 50% - 430px - 2 * var(--s-4), 340px); }
 }
-/* 1160–1419px: виджет 240px, колонка сдвинута влево так, чтобы пара стояла по центру (App.css). */
 @media (min-width: 1160px) and (max-width: 1419.98px) {
     .dict { left: calc(50% + 318px); width: 240px; }
 }
-
-/* Узкое окно — круглая кнопка в правом нижнем углу, панель над ней. Плавающее над страницей — тень
-   выпадающего меню и --paper-lift, как у меню пользователя. */
+/* Узкое окно — круглая кнопка в правом нижнем углу, панель над ней. */
 @media (max-width: 1159.98px) {
     .dict-fab {
         position: fixed; z-index: 11; right: var(--s-4); bottom: var(--s-4);
@@ -56,7 +36,7 @@
         display: inline-flex; align-items: center; justify-content: center;
         border: 1px solid var(--speak); background: var(--speak); color: var(--paper); cursor: pointer;
         box-shadow: 0 6px 20px rgb(0 0 0 / 12%);
-        transition: filter 120ms;
+        transition: filter 120ms, background-color 200ms, color 200ms, border-color 200ms;
     }
     .dict-fab:hover { filter: brightness(1.15); }
     .dict-root--open .dict-fab { background: var(--paper-lift); color: var(--ink-soft); border-color: var(--rule); }
@@ -64,75 +44,270 @@
         display: none;
         right: var(--s-4); bottom: calc(var(--s-6) + var(--s-4) + var(--s-2));
         width: min(400px, 100% - 2 * var(--s-4));
-        max-height: calc(100dvh - var(--s-6) - 3 * var(--s-4) - var(--s-2));
-        padding: var(--s-3);
-        background: var(--paper-lift); border: var(--line); border-radius: var(--radius);
-        box-shadow: 0 6px 20px rgb(0 0 0 / 12%);
     }
-    .dict-root--open .dict { display: flex; }
-    /* 16px, а не --t-sm: iOS приближает страницу при фокусе на поле мельче 16px. */
-    .dict .dict__field { font-size: var(--t-md); }
+    .dict__shell { max-height: calc(100dvh - var(--s-6) - 3 * var(--s-4) - var(--s-2)); }
+    .dict-root--open .dict { display: block; }
 }
 
-/* Кандидаты — список с линейками, как строки списка (design.md, «Списки и таблицы»). */
-/* .dict — чтобы перебить отступ .banner из App.css при любом порядке файлов. */
-.dict .dict__warning { margin: 0; }
-.dict__fix { font-weight: 550; white-space: nowrap; }
-.dict__cands { list-style: none; margin: 0; padding: 0; }
-.dict__cand { padding: var(--s-2) 0; border-bottom: var(--line); }
-.dict__cand:first-child { padding-top: 0; }
-/* Под последним — линейка блока действий или зазор до «Простых», своя не нужна. */
-.dict__cand:last-child { border-bottom: 0; padding-bottom: 0; }
-/* Выбрана «фраза целиком» — кандидаты бледнеют на месте, а не исчезают. */
-.dict__cands--off { opacity: 0.4; }
-.dict__opt { display: flex; align-items: baseline; gap: var(--s-2); cursor: pointer; }
-.dict__opt input { accent-color: var(--speak); margin: 0; flex: none; transform: translateY(1px); }
-/* Другое значение того же токена — под основным, с отступом под галочку. */
-.dict__opt--alt { margin-top: var(--s-1); padding-left: var(--s-4); }
-.dict__token { font-weight: 550; }
-.dict__type { margin-left: var(--s-1); font-size: var(--t-xs); color: var(--ink-soft); }
-.dict__opt--alt .dict__type { margin: 0 var(--s-1) 0 0; }
-.dict__ru::before { content: ' — '; color: var(--ink-soft); }
-.dict__opt--alt .dict__type + .dict__ru::before { content: none; }
-.dict__opt--alt .dict__ru:first-child::before { content: none; }
-.dict__existing { margin: var(--s-1) 0 0; padding-left: calc(var(--s-4) + var(--s-1)); font-size: var(--t-xs); color: var(--ink-soft); }
-.dict__simple { font-size: var(--t-xs); color: var(--ink-soft); }
-.dict__simple .linklike { font-size: var(--t-xs); }
-.dict__whole { font-size: var(--t-xs); color: var(--ink-soft); }
-/* Блок действий — линейка сверху, главное справа (design.md, «Кнопка»). Вне прокрутки .dict__body:
-   всегда внизу виджета. */
-.dict__actions {
-    flex: none; display: flex; justify-content: flex-end; gap: var(--s-2);
-    padding-top: var(--s-3); border-top: var(--line);
+/* ── Движение ── Цвет 200 мс, размер 320 мс, кривая без пружин (те же числа — в motion.ts). Появление —
+   через @starting-style под .dict--live: класс встаёт после первой отрисовки, поэтому при загрузке
+   страницы ничего не двигается. prefers-reduced-motion гасит всё правилом base.css. */
+.dict button, .dict input, .dict label {
+    transition: background-color 200ms ease, color 200ms ease, border-color 200ms ease, opacity 200ms ease, transform 120ms ease;
 }
-.dict__actions .btn--quiet { margin-right: auto; }
+.dict button:active:not(:disabled) { transform: scale(0.97); }
+.dict__view {
+    display: flex; flex-direction: column; min-height: 0; flex: 0 1 auto;
+    transition: opacity 200ms ease, translate 320ms cubic-bezier(0.2, 0, 0, 1);
+}
+@starting-style { .dict--live .dict__view { opacity: 0; translate: 0 6px; } }
+/* Строка списка входит и уходит по высоте: соседи сдвигаются плавно, без скачка в конце. */
+.dict-pres {
+    display: grid; grid-template-rows: 1fr;
+    transition: grid-template-rows 320ms cubic-bezier(0.2, 0, 0, 1), opacity 200ms ease;
+}
+.dict-pres > div { min-height: 0; overflow: hidden; }
+.dict-pres--leave { grid-template-rows: 0fr; opacity: 0; pointer-events: none; }
+@starting-style { .dict--live .dict-pres { grid-template-rows: 0fr; opacity: 0; } }
+/* Строка с overflow: hidden срезала бы кольцо фокуса снаружи — внутри строки оно внутрь. */
+.dict-pres :focus-visible { outline-offset: -2px; }
+.dict__slot { transition: opacity 200ms ease; }
+.dict__slot[hidden] { display: none; }
+@starting-style { .dict--live .dict__slot { opacity: 0; } }
 
-/* Карточки — строки списка, разделённые линейками, без подложек. */
-.dict__cards { list-style: none; margin: 0; padding: 0; }
-.dict-card { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3) 0; border-bottom: var(--line); }
-.dict-card:first-child { padding-top: 0; }
-.dict-card:last-child { border-bottom: 0; padding-bottom: 0; }
-.dict-card > * { margin: 0; }
-.dict-card__wait { display: flex; align-items: baseline; gap: var(--s-2); }
-.dict-card__wait .spinner { flex: none; transform: translateY(2px); }
-.dict-card__head { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--s-2); }
-.dict-card__head .dict__type { margin: 0; }
-.dict-card__ipa { font-size: var(--t-xs); color: var(--ink-soft); }
-.dict-card__ru { font-weight: 550; }
-.dict-card__en { color: var(--ink-soft); }
-.dict-card__sounds { display: flex; flex-wrap: wrap; gap: var(--s-1); }
-/* Кнопка звука — мелкий вариант .btn: в 240px встают три источника и YouGlish. */
-.dict-card__sound {
-    display: inline-flex; align-items: center; gap: var(--s-1);
-    font: inherit; font-size: var(--t-xs); padding: 0 var(--s-2); height: var(--s-5);
-    border: var(--line); border-radius: var(--radius); background: transparent; color: var(--ink); cursor: pointer;
-    transition: background 120ms;
+/* ── Покой: поле и последние записи ── */
+.dict__rest { display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-2); min-height: 0; }
+.dict__ask {
+    flex: none; display: flex; align-items: center; gap: var(--s-2);
+    padding: var(--s-1) var(--s-1) var(--s-1) var(--s-4);
+    background: var(--paper); border-radius: var(--radius-pill);
 }
-.dict-card__sound:hover { background: var(--paper-deep); }
-.dict-card__sound[aria-expanded='true'] { background: var(--paper-deep); }
-.dict-card__sound svg { color: var(--speak); }
-.dict-card__synth { color: var(--ink-soft); }
-.dict-card__examples { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-2); }
-/* Пример — как цитата: линейка слева, перевод приглушённо под ним. */
-.dict-card__examples li { display: flex; flex-direction: column; border-left: 2px solid var(--rule); padding-left: var(--s-3); }
-.dict-card__ex-ru { font-size: var(--t-xs); color: var(--ink-soft); }
+/* 16px, а не --t-sm: iOS приближает страницу при фокусе на поле мельче 16px. */
+.dict__field {
+    flex: 1; min-width: 0; padding: 0; border: 0; background: transparent;
+    font: inherit; font-size: var(--t-md); color: var(--ink);
+}
+.dict__field::placeholder { color: var(--ink-soft); }
+.dict__field:focus-visible { outline-offset: var(--s-1); border-radius: var(--radius); }
+.dict__go {
+    flex: none; width: var(--s-6); height: var(--s-6); padding: 0; border: 0; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--speak); color: var(--paper); cursor: pointer;
+}
+.dict__go:disabled { opacity: 0.45; cursor: default; }
+.dict__go svg { width: 18px; height: 18px; }
+/* Спиннер на сливе: кольцо и четверть — цветом текста кнопки. */
+.dict__go .spinner { border-color: color-mix(in srgb, var(--paper) 35%, transparent); border-top-color: var(--paper); }
+.dict__recent { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; min-height: 0; padding: 0 var(--s-2); }
+.dict-recent { display: flex; align-items: center; gap: var(--s-2); border-top: var(--line); }
+.dict-recent--first { border-top-color: transparent; }
+.dict-recent__open {
+    flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px;
+    padding: var(--s-2) 0; border: 0; background: transparent; cursor: pointer;
+    font: inherit; color: var(--ink); text-align: left;
+}
+.dict-recent__open:disabled { cursor: default; }
+.dict-recent__token, .dict-recent__note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dict-recent__token { font-size: var(--t-md); line-height: 1.3; font-weight: 600; }
+.dict-recent__note { font-size: var(--t-sm); line-height: 1.35; color: var(--ink-soft); }
+.dict-recent__note--error { color: var(--warn); white-space: normal; }
+.dict-recent__play {
+    flex: none; width: var(--s-6); height: var(--s-6); padding: 0; border: 0; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    background: transparent; color: var(--speak); cursor: pointer;
+}
+.dict-recent__play:hover { background: var(--paper); }
+.dict-recent__play .dict-play { width: 14px; height: 14px; }
+.dict-recent__spin { flex: none; margin-right: var(--s-3); }
+.dict-recent__fix { flex: none; display: flex; align-items: center; }
+/* Не записалась — токен и причина во всю ширину, «Повторить» и крестик — строкой ниже, справа. */
+.dict-recent--error { flex-wrap: wrap; row-gap: 0; }
+.dict-recent--error .dict-recent__open { flex-basis: 100%; padding-bottom: 0; }
+.dict-recent--error .dict-recent__fix { margin-left: auto; }
+.dict__error { margin: 0; font-size: var(--t-sm); color: var(--warn); }
+.dict__error--ask { padding: 0 var(--s-3); font-size: var(--t-xs); }
+
+/* ── Шаги: верхняя строка, середина с прокруткой, кнопки ── */
+.dict__head {
+    flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--s-2);
+    min-height: var(--s-6); padding: var(--s-2) var(--s-4) 0;
+    font-size: var(--t-sm); color: var(--ink-soft);
+}
+.dict__back {
+    display: flex; align-items: center; gap: var(--s-1);
+    min-height: var(--s-6); margin-left: calc(-1 * var(--s-1)); padding: 0 var(--s-2) 0 0;
+    border: 0; background: transparent; cursor: pointer; font: inherit; color: var(--ink-soft);
+}
+.dict__back svg { width: 16px; height: 16px; }
+.dict-text-btn {
+    min-height: var(--s-6); margin-right: calc(-1 * var(--s-2)); padding: 0 var(--s-2);
+    border: 0; background: transparent; cursor: pointer;
+    font: inherit; font-size: var(--t-sm); font-weight: 600; color: var(--speak);
+}
+.dict__middle {
+    flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+    padding: var(--s-3) var(--s-4) var(--s-4);
+}
+.dict__foot { flex: none; padding: var(--s-2) var(--s-4) var(--s-4); }
+/* У карточек над галочкой и «Сохранить» — линейка: она отделяет их от примеров, как в макете. */
+.dict__foot:has(.dict__save) { padding-top: var(--s-1); border-top: var(--line); }
+.dict-icon {
+    flex: none; width: var(--s-6); height: var(--s-6); padding: 0; border: 0; border-radius: 50%;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: transparent; color: inherit; cursor: pointer; font: inherit;
+}
+.dict-icon:disabled { opacity: 0.35; cursor: default; }
+.dict-icon svg { width: 16px; height: 16px; }
+
+/* Кнопки шага — капсулы; главная — слива. */
+.dict__pair { display: flex; gap: var(--s-2); }
+.dict-btn {
+    flex: 1; min-height: var(--s-6); padding: 0 var(--s-1);
+    border: var(--line); border-radius: var(--radius-pill); background: transparent; cursor: pointer;
+    font: inherit; font-size: var(--t-sm); font-weight: 500; color: var(--ink);
+}
+.dict-btn--primary { border-color: var(--speak); background: var(--speak); color: var(--paper); font-weight: 600; }
+.dict-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* ── Разбор ── */
+.dict__parse { display: flex; flex-direction: column; gap: var(--s-4); }
+.dict__warn { margin: 0; padding: var(--s-3); border-radius: var(--radius-md); background: var(--warn-bg); font-size: var(--t-sm); line-height: 1.45; }
+/* Фраза крупно, выражения — маркером прямо в ней. */
+.dict__phrase {
+    display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1);
+    margin: 0 calc(-1 * var(--s-2));
+    font-size: var(--t-lg); line-height: 1.25; font-weight: 600; letter-spacing: -0.01em;
+}
+.dict__phrase--long { font-size: var(--t-md); }
+.dict-word {
+    min-height: var(--s-6); padding: var(--s-1) var(--s-2);
+    border: 0; border-radius: var(--radius-md); background: transparent; cursor: pointer;
+    font: inherit; text-align: left; color: var(--ink-soft);
+}
+.dict-word--on { background: var(--m); color: var(--ink); }
+.dict-word--plain { display: inline-flex; align-items: center; cursor: default; }
+.dict__rows { display: flex; flex-direction: column; gap: var(--s-1); padding-top: var(--s-3); border-top: var(--line); }
+.dict-cand {
+    width: 100%; min-height: var(--s-6); display: flex; align-items: flex-start; gap: var(--s-3);
+    padding: var(--s-1) 0; border: 0; background: transparent; cursor: pointer;
+    font: inherit; text-align: left; color: var(--ink);
+}
+/* Галочка — квадрат цвета маркера: та же метка, что у выражения во фразе. */
+.dict-cand__box {
+    flex: none; width: 14px; height: 14px; margin-top: var(--s-1);
+    border: 1.5px solid var(--ink-soft); border-radius: var(--radius); background: transparent;
+    transition: background-color 200ms ease, border-color 200ms ease;
+}
+.dict-cand--on .dict-cand__box { background: var(--m); border-color: var(--m); }
+.dict-cand__text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.dict-cand__token { font-size: var(--t-md); line-height: 1.3; font-weight: 600; color: var(--ink-soft); transition: color 200ms ease; }
+.dict-cand--on .dict-cand__token { color: var(--ink); }
+.dict-cand__type { font-size: var(--t-xs); font-weight: 400; color: var(--ink-soft); }
+.dict-cand__ru { font-size: var(--t-sm); line-height: 1.35; color: var(--ink-soft); }
+.dict__hint { margin: 0; padding: var(--s-1) 0; font-size: var(--t-sm); line-height: 1.4; color: var(--ink-soft); }
+.dict__whole {
+    align-self: flex-start; min-height: var(--s-6); padding: 0; border: 0; background: transparent; cursor: pointer;
+    font: inherit; font-size: var(--t-sm); color: var(--speak); text-decoration: underline; text-underline-offset: 3px;
+}
+
+/* ── Карточки ── */
+.dict__tabs { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-bottom: var(--s-4); }
+.dict-tab {
+    min-height: var(--s-6); padding: var(--s-1) var(--s-3);
+    border: 1.5px solid transparent; border-radius: var(--radius-md); background: var(--m-soft); cursor: pointer;
+    font: inherit; font-size: var(--t-sm); line-height: 1.25; font-weight: 600; text-align: left; color: var(--ink);
+}
+.dict-tab--now { background: var(--m); border-color: var(--ink); }
+/* Не сохранять — вкладка бледнеет и зачёркнута, но остаётся на месте. */
+.dict-tab--off { background: transparent; border-style: dashed; border-color: var(--ink-soft); color: var(--ink-soft); text-decoration: line-through; }
+.dict-tab--off.dict-tab--now { border-color: var(--ink); }
+.dict__wait { display: flex; align-items: center; gap: var(--s-2); margin: 0; font-size: var(--t-sm); color: var(--ink-soft); }
+.dict__wait .spinner { flex: none; }
+
+.dict-card { display: flex; flex-direction: column; gap: var(--s-4); }
+.dict-card__title { display: flex; flex-direction: column; gap: var(--s-1); }
+.dict-card__token { margin: 0; font-size: var(--t-lg); line-height: 1.15; font-weight: 650; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.dict-card__token--long { font-size: var(--t-md); }
+.dict-card__meta { margin: 0; font-size: var(--t-xs); line-height: 1.5; color: var(--ink-soft); }
+.dict-card__sounds { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+/* Кнопка карточки — капсула мягкого цвета маркера; играет или открыта — насыщенного. */
+.dict-chip {
+    display: inline-flex; align-items: center; gap: var(--s-2);
+    min-height: var(--s-6); padding: 0 var(--s-3);
+    border: 0; border-radius: var(--radius-pill); background: var(--m-soft); cursor: pointer;
+    font: inherit; font-size: var(--t-sm); font-weight: 500; color: var(--ink);
+}
+.dict-chip--on { background: var(--m); }
+.dict-chip:disabled { opacity: 0.45; cursor: default; }
+.dict-chip__turn { width: 12px; height: 12px; transition: transform 320ms cubic-bezier(0.2, 0, 0, 1); }
+.dict-chip[aria-expanded='true'] .dict-chip__turn { transform: rotate(180deg); }
+.dict-chip__spin { width: 12px; height: 12px; }
+/* Плей ↔ пауза: оба значка на месте, сменяются прозрачностью и масштабом. */
+.dict-play { position: relative; display: inline-block; flex: none; width: 11px; height: 11px; }
+.dict-play > span { position: absolute; inset: 0; display: flex; transition: opacity 200ms ease, scale 200ms ease; }
+.dict-play svg { width: 100%; height: 100%; }
+.dict-play__b { opacity: 0; scale: 0.6; }
+.dict-play--on .dict-play__a { opacity: 0; scale: 0.6; }
+.dict-play--on .dict-play__b { opacity: 1; scale: 1; }
+
+/* YouGlish раскрывается под кнопками: высота — через grid-template-rows, прерывается с места. Свёрнутый
+   снимает зазоры соседей отрицательными полями, чтобы между кнопками и переводом не оставалась дыра. */
+.dict-yg {
+    display: grid; grid-template-rows: 0fr; opacity: 0; margin-block: calc(var(--s-4) / -2); visibility: hidden;
+    transition: grid-template-rows 320ms cubic-bezier(0.2, 0, 0, 1), opacity 200ms ease,
+        margin-block 320ms cubic-bezier(0.2, 0, 0, 1), visibility 0s 320ms;
+}
+.dict-yg--open {
+    grid-template-rows: 1fr; opacity: 1; margin-block: 0; visibility: visible;
+    transition: grid-template-rows 320ms cubic-bezier(0.2, 0, 0, 1), opacity 200ms ease,
+        margin-block 320ms cubic-bezier(0.2, 0, 0, 1), visibility 0s;
+}
+.dict-yg__clip { min-height: 0; overflow: hidden; }
+.dict-yg__box { overflow: hidden; border-radius: var(--radius-md); background: var(--paper); }
+.dict-yg__frame { overflow: hidden; background: var(--paper-deep); }
+/* У их плеера светлая рамка 1px — в тёмной теме видна. iframe на 2px шире окна и сдвинут на 1px: рамка
+   уходит за край вместе с остальным их интерфейсом. */
+.dict-yg__frame iframe { display: block; width: calc(100% + 2px) !important; max-width: none !important; margin: -1px 0 0 -1px !important; }
+/* Обёртку iframe widget.js рисует инлайном — перебить можно только !important (как у статьи). */
+.dict-yg__frame .ygContainer { background-color: transparent !important; }
+.dict-yg__frame .ygProgress {
+    padding: 0 !important; border: 0 !important;
+    font-size: var(--t-xs) !important; font-style: normal !important; color: var(--ink-soft);
+}
+/* Субтитр — место на две строки: фразы меняются, а блок не прыгает. */
+.dict-yg__caption {
+    margin: 0; padding: var(--s-2) var(--s-3) 0; height: calc(2 * 1.45em + var(--s-2));
+    display: flex; align-items: flex-end; font-size: var(--t-sm); line-height: 1.45;
+}
+.dict-yg__caption > span { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.dict-yg__bar { display: flex; align-items: center; padding: 0 var(--s-1); color: var(--ink-soft); }
+.dict-yg__speed { width: auto; min-width: var(--s-6); border-radius: var(--radius-pill); font-size: var(--t-xs); }
+.dict-yg__close { margin-left: auto; margin-right: 0; font-size: var(--t-xs); }
+/* Узкий виджет — видео во всю ширину окна: поля середины снимаются, скругление тоже. */
+@container dict (width < 290px) {
+    .dict__middle, .dict__head, .dict__foot { padding-inline: var(--s-3); }
+    .dict__phrase { font-size: var(--t-md); }
+    .dict-yg__box { margin-inline: calc(-1 * var(--s-3)); border-radius: 0; }
+}
+
+/* Маркер выражения в тексте — субтитр и примеры. */
+.dict-mark {
+    background: var(--m); color: var(--ink); font-weight: 600;
+    border-radius: var(--radius); padding: 1px var(--s-1);
+    box-decoration-break: clone; -webkit-box-decoration-break: clone;
+}
+.dict-card__meaning { display: flex; flex-direction: column; gap: var(--s-1); }
+.dict-card__ru { margin: 0; font-size: var(--t-md); line-height: 1.3; font-weight: 600; }
+.dict-card__en { margin: 0; font-size: var(--t-sm); line-height: 1.45; color: var(--ink-soft); }
+.dict-card__examples {
+    list-style: none; margin: 0; padding: var(--s-4) 0 0; border-top: var(--line);
+    display: flex; flex-direction: column; gap: var(--s-3);
+}
+.dict-card__examples li { display: flex; flex-direction: column; gap: 2px; }
+.dict-card__ex-en { font-size: var(--t-sm); line-height: 1.5; }
+.dict-card__ex-ru { font-size: var(--t-xs); line-height: 1.4; color: var(--ink-soft); }
+
+/* Внизу карточек: галочка текущей и «Сохранить N из M». */
+.dict__save { display: flex; flex-direction: column; gap: var(--s-1); }
+.dict__keep { display: flex; align-items: center; gap: var(--s-3); min-height: var(--s-6); cursor: pointer; font-size: var(--t-sm); }
+.dict__keep input { width: 18px; height: 18px; margin: 0; accent-color: var(--speak); }

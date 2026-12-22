@@ -1,24 +1,25 @@
 import 'server-only';
 import fs from 'node:fs';
+import { desc, eq } from 'drizzle-orm';
 import { contentFile, contentPath } from '../content/settings';
 import { db } from '../db/client';
 import { dictionaryEntries } from '../db/schema';
 import { audioFile, type SoundSource } from '../speech/audio';
 import { merriamAudio } from '../speech/merriam';
 import { phonemes } from '../speech/phonemes';
-import { espeakVoice, pickVoices } from '../speech/voices';
+import { espeakVoice, pickVoices, voiceList } from '../speech/voices';
 import { wikiAudio } from '../speech/wiktionary';
 import { askJson, MODEL_GENERATE, type JsonSchema } from '../tasks/claude';
 import { BAD_FORMAT, isStr, object, text } from '../tasks/define';
 import { promptSet, type Values } from '../tasks/prompt';
 import { fromEspeak } from '../tasks/britfone';
 import { TaskError } from '../tasks/types';
-import { speakable, tokenKey } from './normalize';
+import { entryKey, speakable, tokenKey } from './normalize';
 import { isSingleWord, sameAs, transcribe, type Transcription } from './pronounce';
 import {
     ENTRY_TYPES,
     type Candidate, type Entry, type EntryAudio, type EntryExample, type EntryType, type NewEntry, type ParseResult,
-    type ParseWarning, type Selection,
+    type ParseWarning,
 } from './types';
 
 export * from './types';
@@ -192,18 +193,141 @@ export async function buildEntry(sourceText: string, pick: Pick): Promise<NewEnt
     };
 }
 
-/** Что сохранять: «фраза целиком» — token = ввод как есть, type phrase, значение — из самой фразы. */
-export function picksOf(sourceText: string, selection: Selection): Pick[] {
-    if (selection.whole) return [{ token: sourceText.trim(), type: 'phrase', meaning_ru: '' }];
-    return selection.candidates.map((c) => ({ token: c.token.trim(), type: c.type, meaning_ru: c.meaning_ru.trim() }));
+/** Выбранное значение из запроса: токен, тип из списка, перевод (у «фразы целиком» пустой). Иначе null. */
+export function pickOf(v: unknown): Pick | null {
+    const o = (v ?? {}) as Record<string, unknown>;
+    const token = isStr(o.token) ? o.token.trim().replace(/\s+/g, ' ') : '';
+    const type = oneOf(ENTRY_TYPES, o.type);
+    if (!token || token.length > 300 || !type) return null;
+    return { token, type, meaning_ru: isStr(o.meaning_ru) ? o.meaning_ru.trim() : '' };
 }
 
-/** Сохранить выбранное: карточки собираются параллельно, записи вставляются одним запросом. */
-export async function saveEntries(sourceText: string, selection: Selection): Promise<Entry[]> {
+// Начатые сборки и записи — по ключу карточки (entryKey), в памяти процесса: одна карточка не
+// собирается дважды (показ, потом «Сохранить»), повторное нажатие не создаёт вторую запись. В
+// globalThis — у route handlers Next свои копии модулей. Процесс один (pm2, fork); после перезапуска
+// забыто, это допустимо.
+type Job<T> = { at: number; p: Promise<T>; done?: T };
+type Jobs = { builds: Map<string, Job<NewEntry>>; saves: Map<string, Job<Entry>> };
+const jobs: Jobs = ((globalThis as { __dictionaryJobs?: Jobs }).__dictionaryJobs ??= { builds: new Map(), saves: new Map() });
+const JOB_TTL_MS = 6 * 60 * 60 * 1000;
+const JOB_LIMIT = 300;
+
+/** Задача по ключу: уже начатая — та же; сбой забывается, чтобы «Повторить» начал заново. */
+function once<T>(map: Map<string, Job<T>>, key: string, make: () => Promise<T>): Promise<T> {
+    const now = Date.now();
+    for (const [k, j] of map) if (now - j.at > JOB_TTL_MS || map.size > JOB_LIMIT) map.delete(k); else break;
+    const hit = map.get(key);
+    if (hit) return hit.p;
+    const job: Job<T> = { at: now, p: make() };
+    job.p.then((v) => { job.done = v; }, () => { if (map.get(key) === job) map.delete(key); });
+    map.set(key, job);
+    return job.p;
+}
+
+/** Карточка без записи: собранная или начатая раньше — та же, без нового вызова модели. */
+export function cardFor(sourceText: string, pick: Pick): Promise<NewEntry> {
     const source = sourceText.trim();
-    const picks = picksOf(source, selection);
-    if (!source || !picks.length || picks.some((p) => !p.token || !ENTRY_TYPES.includes(p.type))) throw new TaskError('Нечего сохранять');
-    const rows = await Promise.all(picks.map((p) => buildEntry(source, p)));
-    const saved = await db().insert(dictionaryEntries).values(rows).returning();
-    return saved.map((r) => ({ ...r, createdAt: r.createdAt.toISOString(), updatedAt: r.updatedAt.toISOString() }));
+    return once(jobs.builds, entryKey(source, pick), () => buildEntry(source, pick));
+}
+
+const BAD_CARD = 'Карточка не в том виде — собери её заново';
+const str = (v: unknown, max = 2000) => (isStr(v) && v.trim() && v.length <= max ? v.trim() : null);
+
+const isUrl = (v: string, host?: string) => {
+    try {
+        const u = new URL(v);
+        return u.protocol === 'https:' && (!host || u.hostname === host);
+    } catch {
+        return false;
+    }
+};
+
+/** Источник звука из запроса: одно из трёх описаний, с полями своего вида. Иначе null. */
+function audioOf(v: unknown): EntryAudio | null {
+    const a = (v ?? {}) as { source?: unknown; accent?: unknown; sound?: Record<string, unknown> };
+    const s = a.sound ?? {};
+    if (a.source === 'wiktionary' && a.accent === 'uk') {
+        const file = str(s.file, 500), page = str(s.page, 500), author = str(s.author, 300), license = str(s.license, 300);
+        // Файл качается по этому адресу — только с хранилища Wikimedia и только звук.
+        if (!file || !isUrl(file, 'upload.wikimedia.org') || !/\.(ogg|oga|wav|mp3|flac)$/i.test(new URL(file).pathname)) return null;
+        if (!page || !isUrl(page) || !author || !license) return null;
+        return { source: 'wiktionary', accent: 'uk', sound: { file, page, author, license } };
+    }
+    if (a.source === 'merriam-webster' && a.accent === 'us') {
+        const mw = str(s.mw, 100);
+        return mw && /^[\w-]+$/.test(mw) ? { source: 'merriam-webster', accent: 'us', sound: { mw } } : null;
+    }
+    if (a.source === 'piper' && a.accent === 'uk') {
+        const text = str(s.text, 300), voice = str(s.voice, 100);
+        const speaker = isStr(s.speaker) ? s.speaker : null;
+        // Голос и диктор — только из списка словарика: синтез запускается по этому описанию.
+        const model = voice ? voiceList('dictionary').find((m) => m.model === voice) : null;
+        if (!text || !model || speaker === null || !model.speakers.includes(speaker)) return null;
+        return { source: 'piper', accent: 'uk', sound: { text, voice: model.model, speaker } };
+    }
+    return null;
+}
+
+/**
+ * Готовая карточка из запроса — перед записью: те же токен, тип и ввод, что у выбранного, все поля
+ * NewEntry своего вида; лишнее отбрасывается. Модель не вызывается.
+ */
+export function checkEntry(v: unknown, sourceText: string, pick: Pick): NewEntry {
+    const o = (v ?? {}) as Record<string, unknown>;
+    const examples = Array.isArray(o.examples) && o.examples.length <= 10
+        ? o.examples.map((e) => ({ en: str((e as EntryExample)?.en, 500), ru: str((e as EntryExample)?.ru, 500) }))
+        : null;
+    const audio = Array.isArray(o.audio) && o.audio.length <= 5 ? o.audio.map(audioOf) : null;
+    const entry = {
+        token: str(o.token, 300), sourceText: str(o.sourceText), type: oneOf(ENTRY_TYPES, o.type),
+        meaningEn: str(o.meaningEn), meaningRu: str(o.meaningRu, 500),
+        transcription: isStr(o.transcription) && o.transcription.length <= 300 ? o.transcription.trim() : null,
+        youglishQuery: str(o.youglishQuery, 300), model: str(o.model, 100), promptVersion: str(o.promptVersion, 100),
+    };
+    if (Object.values(entry).some((x) => x === null) || !examples?.length || examples.some((e) => !e.en || !e.ru) || !audio || audio.includes(null)) {
+        throw new TaskError(BAD_CARD);
+    }
+    if (tokenKey(entry.token!) !== tokenKey(pick.token) || entry.type !== pick.type || entry.sourceText !== sourceText.trim()) throw new TaskError(BAD_CARD);
+    return { ...(entry as Omit<NewEntry, 'examples' | 'audio'>), examples: examples as EntryExample[], audio: audio as EntryAudio[] };
+}
+
+const toEntry = (r: typeof dictionaryEntries.$inferSelect): Entry => ({ ...r, createdAt: r.createdAt.toISOString(), updatedAt: r.updatedAt.toISOString() });
+
+/**
+ * Записать одну карточку: присланную готовой (проверяется, модель не вызывается) или собранную сейчас
+ * (начатая сборка того же ключа — та же). Тот же ключ второй раз — та же запись, пока она есть в базе.
+ * Сборку и запись не прерывает обрыв запроса: вкладку можно закрыть.
+ */
+export function saveEntry(sourceText: string, pick: Pick, ready?: unknown): Promise<Entry> {
+    const source = sourceText.trim();
+    if (!source) throw new TaskError('Пустой ввод');
+    const key = entryKey(source, pick);
+    const hit = jobs.saves.get(key);
+    const write = async () => {
+        const entry = ready !== undefined ? checkEntry(ready, source, pick) : await cardFor(source, pick);
+        const [row] = await db().insert(dictionaryEntries).values(entry).returning();
+        return toEntry(row);
+    };
+    if (hit?.done) {
+        // Запись уже сделана — та же, если её не удалили; удалили — пишется заново.
+        const id = hit.done.id;
+        return getEntry(id).then((e) => {
+            if (e) return e;
+            jobs.saves.delete(key);
+            return once(jobs.saves, key, write);
+        });
+    }
+    return once(jobs.saves, key, write);
+}
+
+/** Запись по id или null. */
+export async function getEntry(id: number): Promise<Entry | null> {
+    const [row] = await db().select().from(dictionaryEntries).where(eq(dictionaryEntries.id, id));
+    return row ? toEntry(row) : null;
+}
+
+/** Последние записи, новые первыми. */
+export async function recentEntries(limit: number): Promise<Entry[]> {
+    const rows = await db().select().from(dictionaryEntries).orderBy(desc(dictionaryEntries.id)).limit(limit);
+    return rows.map(toEntry);
 }

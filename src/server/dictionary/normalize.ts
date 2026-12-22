@@ -25,3 +25,10 @@ export const phraseKey = (s: string) => tokenKey(s)
     .replace(/\b(somebody|someone|sb)\b/g, 'sb')
     .replace(/\b(something|sth)\b/g, 'sth')
     .replace(/\b(one's|your)\b/g, 'your');
+
+/**
+ * Ключ карточки: ввод и выбранное значение (токен, тип, перевод). По нему сервер не собирает одну
+ * карточку дважды и не пишет её второй раз, а виджет узнаёт уже собранную.
+ */
+export const entryKey = (source: string, p: { token: string; type: string; meaning_ru: string }) =>
+    [source.trim(), tokenKey(p.token), p.type, p.meaning_ru.trim()].join('\u0000');

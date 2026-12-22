@@ -4,6 +4,8 @@
  * задание увело бы фокус из поля, и следующий Enter из словарика нажал бы «Дальше».
  */
 export function focusQuietly(el: HTMLElement | null) {
-    if (document.activeElement?.closest('.dict-root')) return;
+    // Только само окно (#dict): круглая кнопка вне него — после закрытия панели фокус остаётся на ней,
+    // и задание без этого не получило бы курсор.
+    if (document.activeElement?.closest('#dict')) return;
     el?.focus({ preventScroll: true });
 }

@@ -1,17 +1,23 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { Dictionary } from '@/components/dictionary/Dictionary';
+import { recentEntries } from '@/server/dictionary';
 import { Nav } from '@/components/Nav';
 import { User } from '@/components/User';
 import '@/styles/base.css';
 import '@/styles/App.css';
 
 export const metadata: Metadata = { title: 'langa' };
+// Последние записи словарика читаются при каждом запросе: страницы и так динамические.
+export const dynamic = 'force-dynamic';
 
 // Пользователь один и без входа — имя зашито, пока не появятся аккаунты.
 const USER_NAME = 'Kesha';
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default async function RootLayout({ children }: { children: ReactNode }) {
+    // Сразу в разметке, а не запросом после загрузки: при открытии страницы окно не растёт. База
+    // недоступна — словарик без последних записей, страница открывается.
+    const recent = await recentEntries(10).catch((e) => (console.error(e), []));
     return (
         <html lang="ru">
             <body>
@@ -23,7 +29,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
                     <main>{children}</main>
                 </div>
                 {/* В layout, а не на странице: состояние словарика живёт между переходами. */}
-                <Dictionary />
+                <Dictionary recent={recent} />
             </body>
         </html>
     );

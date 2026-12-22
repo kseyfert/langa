@@ -1,389 +1,559 @@
 'use client';
 
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Icon } from '@/components/Icon';
-import { loadYouglish, Youglish, type YGApi } from '@/components/Article';
-import { tokenKey } from '@/server/dictionary/normalize';
-import type { Candidate, EntryType, NewEntry, ParseResult } from '@/server/dictionary/types';
+import { placeAll, type Span } from '@/server/dictionary/locate';
+import { entryKey, tokenKey } from '@/server/dictionary/normalize';
+import type { Candidate, Entry, NewEntry, ParseResult } from '@/server/dictionary/types';
+import { CardView, markStyle, PlayIcon, TYPE_RU, type Sound } from './CardView';
+import { ghost, usePresence, useShellHeight } from './motion';
+import { stopAll, toggleSound, useSound } from './sound';
 import './Dictionary.css';
 
-// Виджет словарика (dictionary-spec.md, «Интерфейс»): в корневом layout, состояние живёт между страницами.
-// Два шага: разбор ввода — кандидаты с галочками; карточки — сборка без записи в базу.
-// Запросы — route handlers, а не server actions: те идут по очереди с проверкой ответа в сессии.
+// Виджет словарика (dictionary-spec.md §9, design.md «Словарик»): в корневом layout, состояние живёт
+// между страницами. Одно окно, меняется содержимое: покой (поле и последние записи) → разбор → карточки;
+// из покоя — сохранённая запись. Запросы — route handlers, а не server actions: те идут по очереди
+// с проверкой ответа в сессии.
 
-const TYPE_RU: Record<EntryType, string> = {
-    noun: 'сущ.',
-    verb: 'глагол',
-    adjective: 'прил.',
-    adverb: 'нареч.',
-    phrasal_verb: 'фразовый глагол',
-    collocation: 'сочетание',
-    idiom: 'идиома',
-    phrase: 'фраза',
-    other: 'другое',
-};
+type Pick = { token: string; type: Candidate['type']; meaning_ru: string };
+type Card = { state: 'loading' } | { state: 'error'; error: string } | { state: 'ready'; entry: NewEntry; sounds: Sound[] };
+type View = 'rest' | 'parse' | 'cards' | 'entry';
+/** Группа кандидатов — значения одного токена; mark — цвет маркера, span — место во фразе. */
+type Group = { key: string; token: string; idx: number[]; mark: number; span: Span | null };
+type Parsed = { source: string; phrase: string; result: ParseResult; groups: Group[] };
+/** Строка последних записей: собирается, не записалась или готова. */
+type Row = { key: string; token: string; state: 'pending' | 'error' | 'ready'; entry?: Entry; error?: string; job?: SaveJob };
+type SaveJob = { source: string; pick: Pick; entry?: NewEntry };
+type Chosen = { key: string; pick: Pick; mark: number; label: string };
 
-/** Уже этой ширины карточка вмещает YouGlish (их плеер и наша строка управления); уже — их страница во вкладке. */
-const YOUGLISH_MIN_WIDTH = 300;
-/** Рамка .yg вокруг iframe: отступы --s-3 и линейки по бокам. */
-const YG_INSET = 26;
-/**
- * Высота окна YouGlish у узкого iframe. Их плеер почти не меняет высоту с шириной: 198px при ширине 282,
- * 206 при 362, 215 при 454 (замерено в браузере 2026-12-22) — около 170 + ширина / 10. Постоянные 216
- * статьи откалиброваны на 454: в карточке снизу выглянула бы полоса их интерфейса. Пиксель — в запас.
- */
-const ygHeight = (frameWidth: number) => Math.floor(170 + frameWidth / 10) - 1;
-
-type Pick = { whole: true } | { whole?: false; token: string; type: EntryType; meaning_ru: string };
-type Sound = { source: 'wiktionary' | 'merriam-webster' | 'piper'; accent: 'uk' | 'us'; url: string };
-type Card =
-    | { state: 'loading' }
-    | { state: 'error'; error: string }
-    | { state: 'ready'; entry: NewEntry; sounds: Sound[] };
-type Parsed = { source: string; result: ParseResult };
-
-/** Ключ готовой карточки: ввод и выбранное значение. Тот же кандидат — та же карточка, без нового вызова модели. */
-const cardKey = (source: string, p: Pick) =>
-    p.whole ? `${source}\u0000*` : [source, tokenKey(p.token), p.type, p.meaning_ru].join('\u0000');
+const RECENT_SHOWN = 5;
+const MARKS = 4;
 
 async function post<T>(url: string, body: unknown, signal?: AbortSignal): Promise<T> {
-    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal });
+    // Запрос не дошёл (сеть, сервер лёг) — fetch бросает «Failed to fetch»; пользователю — по-русски.
+    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal })
+        .catch((e) => { throw signal?.aborted ? e : new Error('Нет связи с сервером'); });
     const data = await res.json().catch(() => null);
     if (!res.ok) throw new Error(data?.error ?? `Сервер ответил ${res.status}`);
     return data as T;
 }
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** Группы кандидатов по токену в порядке ответа: значения одного токена — вместе. */
-function groupsOf(cands: Candidate[]) {
+/**
+ * Разбор → группы с местом во фразе. Фраза — ввод или исправление из предупреждения: та, где нашлось
+ * больше выражений (исправление бывает и всей фразой, и куском). Цвета — сначала отмеченным.
+ */
+function arrange(source: string, result: ParseResult): Parsed {
     const map = new Map<string, number[]>();
-    cands.forEach((c, i) => {
+    result.candidates.forEach((c, i) => {
         const k = tokenKey(c.token);
         map.set(k, [...(map.get(k) ?? []), i]);
     });
-    return [...map.entries()].map(([key, idx]) => ({ key, idx, checked: idx.some((i) => cands[i].checked) }));
+    const list = [...map.entries()].map(([key, idx]) => ({ key, idx, token: result.candidates[idx[0]].token }));
+    const fix = result.warning?.correction?.trim();
+    const inSource = placeAll(source, list);
+    const inFix = fix ? placeAll(fix, list) : null;
+    const [phrase, spans] = inFix && inFix.size > inSource.size ? [fix!, inFix] : [source, inSource];
+    const isChecked = (g: { idx: number[] }) => Number(g.idx.some((i) => result.candidates[i].checked));
+    const checkedFirst = [...list].sort((a, b) => isChecked(b) - isChecked(a));
+    const groups = list.map((g) => ({ ...g, mark: (checkedFirst.indexOf(g) % MARKS) + 1, span: spans.get(g.key) ?? null }));
+    // Порядок — как во фразе; не найденные во фразе — после.
+    groups.sort((a, b) => (a.span?.[0] ?? Infinity) - (b.span?.[0] ?? Infinity));
+    return { source, phrase, result, groups };
 }
 
-// Один звук за раз: новый ▶ останавливает прежний.
-let playing: HTMLAudioElement | null = null;
-function play(url: string) {
-    playing?.pause();
-    playing = new Audio(url);
-    return playing.play();
-}
+/** Звук сохранённой записи — по id: файла в кэше может не быть, сервер сделает его по описанию. */
+const entrySounds = (e: Entry): Sound[] => e.audio.map((a, i) => ({ source: a.source, accent: a.accent, url: `/api/dictionary/entry/${e.id}/audio/${i}` }));
+const rowOf = (e: Entry): Row => ({ key: `id:${e.id}`, token: e.token, state: 'ready', entry: e });
 
-export function Dictionary() {
+const BACK = <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 3.5L5.5 8 10 12.5" /></svg>;
+const GO = <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 8h10M8.8 3.8L13 8l-4.2 4.2" /></svg>;
+
+export function Dictionary({ recent: initial }: { recent: Entry[] }) {
     const [open, setOpen] = useState(false);
+    const [live, setLive] = useState(false);
+    const [view, setView] = useState<View>('rest');
     const [text, setText] = useState('');
     const [parsing, setParsing] = useState(false);
     const [parseError, setParseError] = useState<string | null>(null);
     const [parsed, setParsed] = useState<Parsed | null>(null);
-    const [selected, setSelected] = useState<Set<number>>(new Set());
-    const [promoted, setPromoted] = useState<Set<string>>(new Set());
+    const [sel, setSel] = useState<Set<number>>(new Set());
     const [whole, setWhole] = useState(false);
-    const [step, setStep] = useState<'pick' | 'cards'>('pick');
+    const [tab, setTab] = useState<string | null>(null);
+    const [drop, setDrop] = useState<Set<string>>(new Set());
     const [cards, setCards] = useState<Record<string, Card>>({});
-    const field = useRef<HTMLTextAreaElement>(null);
+    const [rows, setRows] = useState<Row[]>(() => initial.map(rowOf));
+    const [shown, setShown] = useState<{ entry: Entry; mark: number } | null>(null);
+
+    const root = useRef<HTMLElement>(null);
+    const shell = useRef<HTMLDivElement>(null);
+    const content = useRef<HTMLDivElement>(null);
+    const field = useRef<HTMLInputElement>(null);
     const fab = useRef<HTMLButtonElement>(null);
     const textNow = useRef('');
-    const request = useRef<AbortController | null>(null);
+    const parseReq = useRef<AbortController | null>(null);
+    const cardReqs = useRef(new Map<string, AbortController>());
+    const focusNext = useRef(false);
 
-    // Фокус остался в поле — текст выделен: следующее слово вводится сразу, поверх.
-    const selectIfFocused = () => {
-        if (document.activeElement === field.current) field.current?.select();
+    useEffect(() => setLive(true), []);
+    useShellHeight(shell, live);
+
+    /**
+     * Смена шага: старое содержимое гаснет поверх нового, звук и видео стихают. Фокус был в виджете —
+     * переходит на первое место нового шага (иначе пропал бы вместе с нажатой кнопкой); не был — не трогается.
+     */
+    const go = (next: View) => {
+        ghost(content.current);
+        stopAll();
+        focusNext.current = !!root.current?.contains(document.activeElement);
+        setView(next);
     };
+    useEffect(() => {
+        if (!focusNext.current) return;
+        focusNext.current = false;
+        const target = view === 'rest' ? field.current : content.current?.querySelector<HTMLElement>('[data-first]');
+        target?.focus({ preventScroll: true });
+    }, [view]);
 
+    // ── Разбор ──
     const parse = () => {
         const source = text.trim();
         if (!source) return;
-        request.current?.abort();
+        parseReq.current?.abort();
         const ctl = new AbortController();
-        request.current = ctl;
+        parseReq.current = ctl;
         setParsing(true);
         setParseError(null);
         post<ParseResult>('/api/dictionary/parse', { text: source }, ctl.signal).then(
             (result) => {
-                // Ответ на устаревший запрос не показывается: ввод уже другой.
-                if (request.current !== ctl || textNow.current.trim() !== source) return;
-                setParsed({ source, result });
-                setSelected(new Set(result.candidates.flatMap((c, i) => (c.checked ? [i] : []))));
-                setPromoted(new Set());
+                // Ответ на устаревший запрос не показывается: ввод уже другой или разбор отменён.
+                if (parseReq.current !== ctl || textNow.current.trim() !== source) return;
+                setParsed(arrange(source, result));
+                setSel(new Set(result.candidates.flatMap((c, i) => (c.checked ? [i] : []))));
                 setWhole(false);
-                setStep('pick');
-                selectIfFocused();
+                go('parse');
             },
             (e) => {
-                if (request.current !== ctl || ctl.signal.aborted || textNow.current.trim() !== source) return;
-                setParseError(e instanceof Error ? e.message : String(e));
-                selectIfFocused();
+                if (parseReq.current !== ctl || ctl.signal.aborted || textNow.current.trim() !== source) return;
+                setParseError(message(e));
             },
         ).finally(() => {
-            if (request.current === ctl) {
-                request.current = null;
+            if (parseReq.current === ctl) {
+                parseReq.current = null;
                 setParsing(false);
             }
         });
     };
 
     const cands = parsed?.result.candidates ?? [];
-    const groups = groupsOf(cands);
-    const shown = groups.filter((g) => g.checked || promoted.has(g.key));
-    const simple = groups.filter((g) => !g.checked && !promoted.has(g.key));
-    // Порядок карточек — порядок строк на экране.
-    const picks: Pick[] = !parsed ? [] : whole
-        ? [{ whole: true }]
-        : shown.flatMap((g) => g.idx).filter((i) => selected.has(i)).map((i) => ({ token: cands[i].token, type: cands[i].type, meaning_ru: cands[i].meaning_ru }));
-    const canWhole = !!parsed && /\s/.test(parsed.source);
+    const pickAt = (i: number): Pick => ({ token: cands[i].token, type: cands[i].type, meaning_ru: cands[i].meaning_ru });
+    // Выбранное — в порядке фразы; «фраза целиком» — вместо всего: токен — фраза, значение даст карточка.
+    const wholePick: Pick | null = parsed && { token: parsed.phrase.trim(), type: 'phrase', meaning_ru: '' };
+    const chosen: Chosen[] = !parsed ? [] : whole
+        ? [{ key: entryKey(parsed.source, wholePick!), pick: wholePick!, mark: 2, label: 'фраза целиком' }]
+        : parsed.groups.flatMap((g) => g.idx.filter((i) => sel.has(i)).map((i) => ({
+            key: entryKey(parsed.source, pickAt(i)),
+            pick: pickAt(i),
+            mark: g.mark,
+            // Вкладка: у токена с несколькими значениями — перевод, иначе — как во фразе.
+            label: g.idx.length > 1 ? cands[i].meaning_ru : g.span ? parsed.phrase.slice(...g.span) : g.token,
+        })));
+    const lone = parsed?.groups.length === 1 ? parsed.groups[0].span : null;
+    const canWhole = !!parsed && /\s/.test(parsed.phrase.trim()) && !(lone && parsed.phrase.slice(...lone) === parsed.phrase.trim());
 
-    const toggle = (i: number) => setSelected((s) => {
-        const n = new Set(s);
-        if (!n.delete(i)) n.add(i);
-        return n;
-    });
-    const promote = (g: { key: string; idx: number[] }) => {
-        setPromoted((p) => new Set(p).add(g.key));
-        setSelected((s) => new Set(s).add(g.idx[0]));
+    // ── Карточки ──
+    const build = (source: string, key: string, pick: Pick) => {
+        cardReqs.current.get(key)?.abort();
+        const ctl = new AbortController();
+        cardReqs.current.set(key, ctl);
+        setCards((c) => ({ ...c, [key]: { state: 'loading' } }));
+        post<{ entry: NewEntry; sounds: Sound[] }>('/api/dictionary/card', { sourceText: source, pick }, ctl.signal).then(
+            (r) => { if (!ctl.signal.aborted) setCards((c) => ({ ...c, [key]: { state: 'ready', ...r } })); },
+            (e) => { if (!ctl.signal.aborted) setCards((c) => ({ ...c, [key]: { state: 'error', error: message(e) } })); },
+        ).finally(() => { if (cardReqs.current.get(key) === ctl) cardReqs.current.delete(key); });
+    };
+    const toCards = () => {
+        if (!parsed) return;
+        for (const c of chosen) {
+            const have = cards[c.key];
+            if (!have || have.state === 'error') build(parsed.source, c.key, c.pick);
+        }
+        setTab(chosen[0]?.key ?? null);
+        setDrop(new Set());
+        go('cards');
+    };
+    /** Начатые сборки — без ответа: виджет их отбрасывает, сервер всё равно доделает и запомнит. */
+    const dropBuilds = () => {
+        cardReqs.current.forEach((c) => c.abort());
+        cardReqs.current.clear();
+        setCards((c) => Object.fromEntries(Object.entries(c).filter(([, v]) => v.state === 'ready')));
     };
 
-    const build = (source: string, p: Pick) => {
-        const key = cardKey(source, p);
-        setCards((c) => ({ ...c, [key]: { state: 'loading' } }));
-        post<{ entry: NewEntry; sounds: Sound[] }>('/api/dictionary/card', p.whole ? { sourceText: source, whole: true } : { sourceText: source, pick: p }).then(
-            (r) => setCards((c) => ({ ...c, [key]: { state: 'ready', ...r } })),
-            (e) => setCards((c) => ({ ...c, [key]: { state: 'error', error: e instanceof Error ? e.message : String(e) } })),
+    /** Отмена: в покой, ничего не пишется; ответы начатых запросов отбрасываются. */
+    const cancel = () => {
+        dropBuilds();
+        parseReq.current?.abort();
+        parseReq.current = null;
+        setParsing(false);
+        setText('');
+        textNow.current = '';
+        go('rest');
+    };
+
+    // ── Сохранение ──
+    const runSave = (key: string, job: SaveJob) => {
+        post<{ entry: Entry }>('/api/dictionary/save', { sourceText: job.source, pick: job.pick, entry: job.entry }).then(
+            ({ entry }) => setRows((rs) => {
+                // Та же запись могла уже стоять в списке (сохранена раньше) — остаётся одна строка.
+                const at = rs.findIndex((r) => r.key === key);
+                const done: Row = { key, token: entry.token, state: 'ready', entry };
+                const rest = rs.filter((r) => r.key !== key && r.entry?.id !== entry.id);
+                return at < 0 ? [done, ...rest] : [...rest.slice(0, at), done, ...rest.slice(at)];
+            }),
+            (e) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, state: 'error', error: message(e) } : r))),
         );
     };
-
-    const showCards = () => {
+    /**
+     * Сохранить выбранное: строки сразу встают наверх с «собираю карточку…», на каждую — свой запрос.
+     * Готовая карточка уходит целиком (без вызова модели); уже записанная или записываемая — только
+     * поднимается наверх, второго запроса нет.
+     */
+    const save = (list: Chosen[]) => {
         if (!parsed) return;
-        for (const p of picks) {
-            const c = cards[cardKey(parsed.source, p)];
-            if (!c || c.state === 'error') build(parsed.source, p);
+        const source = parsed.source;
+        const start: [string, SaveJob][] = [];
+        const top: Row[] = [];
+        for (const { key, pick } of list) {
+            const had = rows.find((r) => r.key === key);
+            if (had && had.state !== 'error') { top.push(had); continue; }
+            const card = cards[key];
+            const job: SaveJob = { source, pick, entry: card?.state === 'ready' ? card.entry : undefined };
+            start.push([key, job]);
+            top.push({ key, token: pick.token, state: 'pending', job });
         }
-        setStep('cards');
+        setRows((rs) => [...top, ...rs.filter((r) => !top.some((t) => t.key === r.key))]);
+        start.forEach(([key, job]) => runSave(key, job));
+        setText('');
+        textNow.current = '';
+        dropBuilds();
+        go('rest');
     };
+    const retry = (r: Row) => {
+        if (!r.job) return;
+        setRows((rs) => rs.map((x) => (x.key === r.key ? { ...x, state: 'pending', error: undefined } : x)));
+        runSave(r.key, r.job);
+    };
+    const dismiss = (key: string) => setRows((rs) => rs.filter((r) => r.key !== key));
 
-    // Открыта плавающая панель (узкое окно) — поле в фокусе: панель открыли, чтобы ввести слово.
+    // ── Панель, клавиши ──
     useEffect(() => {
-        if (open) field.current?.focus();
+        if (open) field.current?.focus({ preventScroll: true });
     }, [open]);
-
     const close = () => {
         setOpen(false);
+        stopAll();
         fab.current?.focus();
     };
-
     // Клавиши виджета не доходят до window: там у плеера сессии Esc — пауза, Enter и пробел её снимают.
     // React слушает на document, остановка здесь не пускает событие дальше, к window.
     const onKeyDown = (e: KeyboardEvent) => {
         e.stopPropagation();
-        if (e.key === 'Escape' && open) close();
+        if (e.key !== 'Escape') return;
+        if (view === 'parse' || view === 'cards') cancel();
+        else if (view === 'entry') go('rest');
+        else if (open) close();
     };
 
+    // ── Отрисовка ──
+    // Собираемые и несохранившиеся стоят наверху и не вытесняются; готовых видно RECENT_SHOWN.
+    const visibleRows = rows.slice(0, Math.max(RECENT_SHOWN, rows.filter((r) => r.state !== 'ready').length));
+    const shownRows = usePresence(visibleRows, (r) => r.key);
+    const current = chosen.find((c) => c.key === tab) ?? chosen[0];
+    const kept = chosen.filter((c) => !drop.has(c.key));
+
+    let body: ReactNode = null;
+    if (view === 'rest') {
+        body = (
+            <div className="dict__rest">
+                <div className="dict__ask">
+                    <input ref={field} className="dict__field" type="text" placeholder="Слово или фраза" aria-label="Слово или фраза"
+                        value={text} enterKeyHint="go"
+                        onChange={(e) => { setText(e.target.value); textNow.current = e.target.value; }}
+                        onKeyDown={(e) => {
+                            if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                                e.preventDefault();
+                                if (!parsing) parse();
+                            }
+                        }} />
+                    {/* Не disabled на время разбора: иначе фокус с нажатой кнопки пропал бы до ответа. */}
+                    <button type="button" className="dict__go" aria-label="Разобрать" title="Разобрать — Enter" aria-busy={parsing}
+                        disabled={!text.trim()} onClick={() => { if (!parsing) parse(); }}>
+                        {parsing ? <span className="spinner" aria-hidden="true" /> : GO}
+                    </button>
+                </div>
+                {parseError && <p className="dict__error dict__error--ask">{parseError}</p>}
+                {shownRows.length > 0 && (
+                    <div className="dict__recent" role="group" aria-label="Последние записи">
+                        {shownRows.map(({ item: r, key, leaving }, i) => (
+                            <div key={key} className={`dict-pres${leaving ? ' dict-pres--leave' : ''}`}>
+                                <div>
+                                    <RecentRow r={r} first={i === 0}
+                                        onOpen={(e) => { setShown({ entry: e, mark: (i % MARKS) + 1 }); go('entry'); }}
+                                        onRetry={() => retry(r)} onDismiss={() => dismiss(r.key)} />
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                )}
+            </div>
+        );
+    } else if (view === 'parse' && parsed) {
+        body = (
+            <Steps head={<span className="dict__label">Разбор</span>} onCancel={cancel}
+                foot={(
+                    <div className="dict__pair">
+                        <button type="button" className="dict-btn" disabled={!chosen.length} onClick={() => save(chosen)}>
+                            Сохранить{chosen.length ? ` ${chosen.length}` : ''}
+                        </button>
+                        <button type="button" className="dict-btn dict-btn--primary" disabled={!chosen.length} onClick={toCards}>Карточки</button>
+                    </div>
+                )}>
+                <ParseView p={parsed} sel={sel} whole={whole} canWhole={canWhole} nothing={!chosen.length}
+                    onToggleGroup={(g) => {
+                        if (whole) return setWhole(false);
+                        setSel((s) => {
+                            const n = new Set(s);
+                            if (g.idx.some((i) => n.has(i))) g.idx.forEach((i) => n.delete(i));
+                            else n.add(g.idx[0]);
+                            return n;
+                        });
+                    }}
+                    onToggle={(i) => {
+                        if (whole) return setWhole(false);
+                        setSel((s) => {
+                            const n = new Set(s);
+                            if (!n.delete(i)) n.add(i);
+                            return n;
+                        });
+                    }}
+                    onWhole={() => setWhole((w) => !w)} />
+            </Steps>
+        );
+    } else if (view === 'cards' && parsed && current) {
+        body = (
+            <Steps head={<BackButton label="Разбор" onClick={() => go('parse')} />} onCancel={cancel}
+                foot={(
+                    <div className="dict__save">
+                        {chosen.length > 1 && (
+                            <label className="dict__keep">
+                                <input type="checkbox" checked={!drop.has(current.key)}
+                                    onChange={() => setDrop((d) => {
+                                        const n = new Set(d);
+                                        if (!n.delete(current.key)) n.add(current.key);
+                                        return n;
+                                    })} />
+                                Сохранить эту карточку
+                            </label>
+                        )}
+                        <button type="button" className="dict-btn dict-btn--primary" disabled={!kept.length} onClick={() => save(kept)}>
+                            {chosen.length < 2 ? 'Сохранить' : `Сохранить ${kept.length} из ${chosen.length}`}
+                        </button>
+                    </div>
+                )}>
+                {chosen.length > 1 && (
+                    <div className="dict__tabs" role="tablist" aria-label="Карточки">
+                        {chosen.map((c) => (
+                            <button key={c.key} type="button" role="tab" aria-selected={c.key === current.key} style={markStyle(c.mark)}
+                                className={`dict-tab${c.key === current.key ? ' dict-tab--now' : ''}${drop.has(c.key) ? ' dict-tab--off' : ''}`}
+                                onClick={() => {
+                                    if (c.key === current.key) return;
+                                    ghost(content.current?.querySelector<HTMLElement>('.dict__slot:not([hidden])') ?? null);
+                                    stopAll();
+                                    setTab(c.key);
+                                }}>
+                                {c.label}
+                            </button>
+                        ))}
+                    </div>
+                )}
+                {/* Все карточки на месте, видна одна: у скрытой остаётся её YouGlish — без нового поиска. */}
+                {chosen.map((c) => (
+                    <div key={c.key} className="dict__slot" hidden={c.key !== current.key}>
+                        <CardSlot card={cards[c.key]} token={c.pick.token} mark={c.mark} onRetry={() => build(parsed.source, c.key, c.pick)} />
+                    </div>
+                ))}
+            </Steps>
+        );
+    } else if (view === 'entry' && shown) {
+        body = (
+            <Steps head={<BackButton label="Назад" onClick={() => go('rest')} />}>
+                <CardView entry={shown.entry} sounds={entrySounds(shown.entry)} mark={shown.mark} />
+            </Steps>
+        );
+    }
+
     return (
-        <div className={`dict-root${open ? ' dict-root--open' : ''}`} onKeyDown={onKeyDown}>
+        <div className={`dict-root${open ? ' dict-root--open' : ''}${live ? ' dict--live' : ''}`} onKeyDown={onKeyDown}>
             <button ref={fab} type="button" className="dict-fab" aria-expanded={open} aria-controls="dict"
                 title={open ? 'Закрыть словарик' : 'Словарик'} aria-label={open ? 'Закрыть словарик' : 'Словарик'}
                 onClick={() => (open ? close() : setOpen(true))}>
                 <Icon name={open ? 'cancel' : 'book'} />
             </button>
-            <aside id="dict" className="dict" aria-label="Словарик">
-                <div className="dict__head">
-                    <h2 className="dict__title">Словарик</h2>
-                    <button type="button" className="icon-btn dict__close" title="Закрыть" aria-label="Закрыть словарик" onClick={close}>
-                        <Icon name="cancel" />
-                    </button>
+            <aside ref={root} id="dict" className="dict" aria-label="Словарик">
+                <div ref={shell} className="dict__shell">
+                    <div ref={content} key={view} className={`dict__view dict__view--${view}`}>{body}</div>
                 </div>
-                <textarea ref={field} className="input dict__field" rows={2} placeholder="Слово или фраза" aria-label="Слово или фраза"
-                    value={text}
-                    onChange={(e) => { setText(e.target.value); textNow.current = e.target.value; }}
-                    onKeyDown={(e) => {
-                        if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                            e.preventDefault();
-                            parse();
-                        }
-                    }} />
-                <div className="dict__ask">
-                    {/* Пока разбирает — спиннер на месте подписи, ширина кнопки та же. Не disabled: иначе фокус
-                        с нажатой кнопки потерялся бы до прихода ответа. */}
-                    <button type="button" className={`btn dict__parse${parsing ? ' dict__parse--busy' : ''}`} disabled={!text.trim()}
-                        onClick={() => { if (!parsing) parse(); }} title="Разобрать — Enter" aria-busy={parsing}>
-                        <span className="dict__parse-label">Разобрать</span>
-                        {parsing && <span className="spinner" aria-hidden="true" />}
-                    </button>
-                </div>
-                {!parsing && (parseError || parsed) && (
-                    <div className="dict__body">
-                        {parseError && <p className="error">{parseError}</p>}
-                        {!parseError && parsed && step === 'pick' && (
-                            <Candidates parsed={parsed} shown={shown} simple={simple} selected={selected} whole={whole} canWhole={canWhole}
-                                onToggle={toggle} onPromote={promote} onWhole={setWhole} />
-                        )}
-                        {!parseError && parsed && step === 'cards' && (
-                            <ul className="dict__cards">
-                                {picks.map((p) => {
-                                    const key = cardKey(parsed.source, p);
-                                    return <CardView key={key} pick={p} source={parsed.source} card={cards[key]} onRetry={() => build(parsed.source, p)} />;
-                                })}
-                            </ul>
-                        )}
-                    </div>
-                )}
-                {/* Блок действий — вне прокрутки, всегда внизу виджета: до «Назад» не листать карточки. */}
-                {!parsing && !parseError && parsed && (
-                    <div className="dict__actions">
-                        {step === 'pick' ? (
-                            <>
-                                <button type="button" className="btn" disabled title="Скоро">Сохранить</button>
-                                <button type="button" className="btn btn--primary" disabled={picks.length === 0} onClick={showCards}>Карточки</button>
-                            </>
-                        ) : (
-                            <button type="button" className="btn btn--quiet" onClick={() => setStep('pick')}>Назад</button>
-                        )}
-                    </div>
-                )}
             </aside>
         </div>
     );
 }
 
-type Group = { key: string; idx: number[] };
-
-function Candidates({ parsed, shown, simple, selected, whole, canWhole, onToggle, onPromote, onWhole }: {
-    parsed: Parsed; shown: Group[]; simple: Group[]; selected: Set<number>; whole: boolean; canWhole: boolean;
-    onToggle: (i: number) => void; onPromote: (g: Group) => void; onWhole: (v: boolean) => void;
-}) {
-    const { candidates: cands, warning } = parsed.result;
+/** Шаг с закреплённой верхней строкой и кнопками, середина прокручивается. */
+function Steps({ head, onCancel, foot, children }: { head: ReactNode; onCancel?: () => void; foot?: ReactNode; children: ReactNode }) {
     return (
         <>
-            {warning && (
-                <p className="banner dict__warning">
-                    {warning.message_ru}
-                    {warning.correction && <> <span className="dict__fix">→ {warning.correction}</span></>}
-                </p>
-            )}
-            <ul className={`dict__cands${whole ? ' dict__cands--off' : ''}`}>
-                {shown.map((g) => {
-                    const c = cands[g.idx[0]];
-                    return (
-                        <li key={g.key} className="dict__cand">
-                            {g.idx.map((i, n) => (
-                                <label key={i} className={`dict__opt${n ? ' dict__opt--alt' : ''}`}>
-                                    <input type="checkbox" checked={selected.has(i)} disabled={whole} onChange={() => onToggle(i)} />
-                                    <span>
-                                        {!n && <span className="dict__token">{c.token}</span>}
-                                        {(!n || cands[i].type !== c.type) && <span className="dict__type">{TYPE_RU[cands[i].type]}</span>}
-                                        <span className="dict__ru">{cands[i].meaning_ru}</span>
-                                    </span>
-                                </label>
-                            ))}
-                            {c.existing.length > 0 && (
-                                <p className="dict__existing">В словаре: {c.existing.map((e) => e.meaning_ru).join(' · ')}</p>
-                            )}
-                        </li>
-                    );
-                })}
-            </ul>
-            {simple.length > 0 && (
-                <p className={`dict__simple${whole ? ' dict__cands--off' : ''}`}>
-                    Простые:{' '}
-                    {simple.map((g, n) => (
-                        <span key={g.key}>
-                            {n > 0 && ', '}
-                            <button type="button" className="linklike" disabled={whole} title="Добавить в выбранные" onClick={() => onPromote(g)}>
-                                {cands[g.idx[0]].token}
-                            </button>
-                        </span>
-                    ))}
-                </p>
-            )}
-            {canWhole && (
-                <label className="dict__opt dict__whole">
-                    <input type="checkbox" checked={whole} onChange={(e) => onWhole(e.target.checked)} />
-                    <span>Добавить фразу целиком</span>
-                </label>
-            )}
+            <div className="dict__head">
+                {head}
+                {onCancel && <button type="button" className="dict-text-btn" onClick={onCancel}>Отмена</button>}
+            </div>
+            <div className="dict__middle">{children}</div>
+            {foot && <div className="dict__foot">{foot}</div>}
         </>
     );
 }
 
-const ACCENT = { uk: 'UK', us: 'US' } as const;
+function BackButton({ label, onClick }: { label: string; onClick: () => void }) {
+    return <button type="button" className="dict__back" onClick={onClick} data-first>{BACK}{label}</button>;
+}
 
-function CardView({ pick, source, card, onRetry }: { pick: Pick; source: string; card: Card | undefined; onRetry: () => void }) {
-    const box = useRef<HTMLLIElement>(null);
-    const [YG, setYG] = useState<YGApi | null>(null);
-    const [yg, setYg] = useState<'off' | 'loading' | 'on' | string>('off');
-    const [bad, setBad] = useState<Set<string>>(new Set());
-    const token = pick.whole ? source : pick.token;
+function ParseView({ p, sel, whole, canWhole, nothing, onToggleGroup, onToggle, onWhole }: {
+    p: Parsed; sel: Set<number>; whole: boolean; canWhole: boolean; nothing: boolean;
+    onToggleGroup: (g: Group) => void; onToggle: (i: number) => void; onWhole: () => void;
+}) {
+    const cands = p.result.candidates;
+    const warning = p.result.warning;
+    // Фраза кусками: найденные выражения — кнопки-маркеры, между ними — текст как есть.
+    const parts: ReactNode[] = [];
+    if (whole) {
+        parts.push(
+            <button key="whole" type="button" className="dict-word dict-word--on" style={markStyle(2)} aria-pressed onClick={onWhole} data-first>
+                {p.phrase.trim()}
+            </button>,
+        );
+    } else {
+        // Текст между выражениями — кусками без пробелов по краям: расстояние даёт зазор строки.
+        const plain = (from: number, to: number) => {
+            const t = p.phrase.slice(from, to).trim();
+            if (t) parts.push(<span key={`t${from}`} className="dict-word dict-word--plain">{t}</span>);
+        };
+        let at = 0;
+        p.groups.filter((g) => g.span).forEach((g, n) => {
+            const [s, e] = g.span!;
+            plain(at, s);
+            const on = g.idx.some((i) => sel.has(i));
+            parts.push(
+                <button key={g.key} type="button" className={`dict-word${on ? ' dict-word--on' : ''}`} style={markStyle(g.mark)} aria-pressed={on}
+                    onClick={() => onToggleGroup(g)} {...(n === 0 ? { 'data-first': true } : {})}>
+                    {p.phrase.slice(s, e)}
+                </button>,
+            );
+            at = e;
+        });
+        plain(at, p.phrase.length);
+    }
+    // Под фразой: все значения многозначного токена, выбранные однозначные и не найденные во фразе.
+    const rows = whole
+        ? [{ key: 'whole', i: -1, mark: 2 }]
+        : p.groups.flatMap((g) => g.idx.filter((i) => g.idx.length > 1 || !g.span || sel.has(i)).map((i) => ({ key: `${g.key}:${i}`, i, mark: g.mark })));
+    const shown = usePresence(rows, (r) => r.key);
+    const long = whole || p.phrase.length > 60;
 
+    return (
+        <div className="dict__parse">
+            {warning && <p className="dict__warn">{warning.message_ru}</p>}
+            <p className={`dict__phrase${long ? ' dict__phrase--long' : ''}`}>{parts}</p>
+            <div className="dict__rows">
+                {shown.map(({ item: r, key, leaving }) => {
+                    const on = whole || sel.has(r.i);
+                    const c = r.i >= 0 ? cands[r.i] : null;
+                    return (
+                        <div key={key} className={`dict-pres${leaving ? ' dict-pres--leave' : ''}`}>
+                            <div>
+                                <button type="button" className={`dict-cand${on ? ' dict-cand--on' : ''}`} style={markStyle(r.mark)} aria-pressed={on}
+                                    onClick={() => (c ? onToggle(r.i) : onWhole())}>
+                                    <span className="dict-cand__box" aria-hidden="true" />
+                                    <span className="dict-cand__text">
+                                        <span className="dict-cand__token">
+                                            {c ? c.token : p.phrase.trim()} <span className="dict-cand__type">{TYPE_RU[c ? c.type : 'phrase']}</span>
+                                        </span>
+                                        {c && <span className="dict-cand__ru">{c.meaning_ru}</span>}
+                                    </span>
+                                </button>
+                            </div>
+                        </div>
+                    );
+                })}
+                {nothing && <p className="dict__hint">Нажми на слово или выражение, чтобы выбрать</p>}
+                {canWhole && (
+                    <button type="button" className="dict__whole" aria-pressed={whole} onClick={onWhole}>
+                        {whole ? 'Вернуть разбивку' : 'Взять фразу целиком'}
+                    </button>
+                )}
+            </div>
+        </div>
+    );
+}
+
+function CardSlot({ card, token, mark, onRetry }: { card: Card | undefined; token: string; mark: number; onRetry: () => void }) {
     if (!card || card.state === 'loading') {
         return (
-            <li className="dict-card">
-                <p className="dict-card__wait">
-                    <span className="spinner" aria-hidden="true" />
-                    <span><span className="dict__token">{token}</span> <span className="muted">— собираю карточку…</span></span>
-                </p>
-            </li>
+            <div className="dict-card" style={markStyle(mark)}>
+                <h3 className="dict-card__token">{token}</h3>
+                <p className="dict__wait"><span className="spinner" aria-hidden="true" />собираю карточку…</p>
+            </div>
         );
     }
     if (card.state === 'error') {
         return (
-            <li className="dict-card">
-                <p className="dict__token">{token}</p>
-                <p className="error">{card.error} · <button type="button" className="linklike" onClick={onRetry}>Повторить</button></p>
-            </li>
+            <div className="dict-card" style={markStyle(mark)}>
+                <h3 className="dict-card__token">{token}</h3>
+                <p className="dict__error">{card.error} · <button type="button" className="linklike" onClick={onRetry}>Повторить</button></p>
+            </div>
         );
     }
-    const { entry, sounds } = card;
+    return <CardView entry={card.entry} sounds={card.sounds} mark={mark} />;
+}
 
-    // YouGlish — только по кнопке: до нажатия от них не грузится ничего. Узкая карточка — их страница во вкладке.
-    const youglish = () => {
-        if (yg !== 'off') return setYg('off');
-        if ((box.current?.clientWidth ?? 0) < YOUGLISH_MIN_WIDTH) {
-            window.open(`https://youglish.com/pronounce/${encodeURIComponent(entry.youglishQuery)}/english/uk`, '_blank', 'noopener');
-            return;
-        }
-        setYg('loading');
-        loadYouglish().then((api) => { setYG(api); setYg('on'); }, (e) => setYg(e instanceof Error ? e.message : String(e)));
-    };
-
+function RecentRow({ r, first, onOpen, onRetry, onDismiss }: {
+    r: Row; first: boolean; onOpen: (e: Entry) => void; onRetry: () => void; onDismiss: () => void;
+}) {
+    const sound = r.entry?.audio.length ? `/api/dictionary/entry/${r.entry.id}/audio/0` : null;
     return (
-        <li ref={box} className="dict-card">
-            <p className="dict-card__head">
-                <span className="dict__token">{entry.token}</span>
-                <span className="dict__type">{TYPE_RU[entry.type]}</span>
-                <span className="mono dict-card__ipa">{entry.transcription}</span>
-            </p>
-            <p className="dict-card__ru">{entry.meaningRu}</p>
-            <p className="dict-card__en">{entry.meaningEn}</p>
-            <div className="dict-card__sounds">
-                {sounds.map((s) => (
-                    <button key={s.url} type="button" className="dict-card__sound"
-                        title={bad.has(s.url) ? 'Не играет' : s.source === 'piper' ? 'Синтез речи, британский' : s.source === 'wiktionary' ? 'Wiktionary, британская запись' : 'Merriam-Webster, американская запись'}
-                        onClick={() => play(s.url).catch(() => setBad((b) => new Set(b).add(s.url)))}>
-                        <Icon name="play" />
-                        {ACCENT[s.accent]}
-                        {s.source === 'piper' && <span className="dict-card__synth">синтез</span>}
-                    </button>
-                ))}
-                <button type="button" className="dict-card__sound" aria-expanded={yg === 'on'} onClick={youglish}
-                    title="Примеры произношения в видео">
-                    YouGlish
-                </button>
-            </div>
-            {yg === 'loading' && <p className="muted dict__note">Загружаю…</p>}
-            {yg !== 'off' && yg !== 'loading' && yg !== 'on' && <p className="error">{yg}</p>}
-            {yg === 'on' && YG && (
-                <Youglish YG={YG} items={[{ word: entry.youglishQuery, accent: 'uk', label: entry.youglishQuery }]}
-                    videoHeight={ygHeight((box.current?.clientWidth ?? 0) - YG_INSET)} />
+        <div className={`dict-recent${first ? ' dict-recent--first' : ''}${r.state === 'error' ? ' dict-recent--error' : ''}`}>
+            <button type="button" className="dict-recent__open" disabled={r.state !== 'ready'} onClick={() => r.entry && onOpen(r.entry)}>
+                <span className="dict-recent__token">{r.token}</span>
+                <span className={`dict-recent__note${r.state === 'error' ? ' dict-recent__note--error' : ''}`}>
+                    {r.state === 'pending' ? 'собираю карточку…' : r.state === 'error' ? r.error : r.entry!.meaningRu}
+                </span>
+            </button>
+            {r.state === 'pending' && <span className="spinner dict-recent__spin" aria-hidden="true" />}
+            {r.state === 'error' && (
+                <span className="dict-recent__fix">
+                    <button type="button" className="dict-text-btn" onClick={onRetry}>Повторить</button>
+                    <button type="button" className="dict-icon" aria-label={`Убрать ${r.token}`} title="Убрать" onClick={onDismiss}><Icon name="cancel" /></button>
+                </span>
             )}
-            <ul className="dict-card__examples">
-                {entry.examples.map((x, i) => (
-                    <li key={i}>
-                        <span className="dict-card__ex-en">{x.en}</span>
-                        <span className="dict-card__ex-ru">{x.ru}</span>
-                    </li>
-                ))}
-            </ul>
-        </li>
+            {r.state === 'ready' && sound && <RecentPlay url={sound} token={r.token} />}
+        </div>
+    );
+}
+
+function RecentPlay({ url, token }: { url: string; token: string }) {
+    const st = useSound(url);
+    return (
+        <button type="button" className="dict-recent__play" aria-label={`${st === 'playing' ? 'Пауза' : 'Послушать'} ${token}`}
+            title={st === 'bad' ? 'Не играет' : undefined} disabled={st === 'bad'} onClick={() => toggleSound(url)}>
+            <PlayIcon playing={st === 'playing'} />
+        </button>
     );
 }
