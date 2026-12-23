@@ -22,6 +22,11 @@ h2 {
     border-bottom: var(--line);
 }
 
+/* Знак и навигация — одна группа слева. Знак 24px ниже плитки пользователя (34px): шапка не выше прежней. */
+.topbar__start { display: flex; align-items: center; gap: var(--s-4); }
+.topbar__logo { display: block; width: var(--s-5); height: var(--s-5); flex: none; }
+.topbar__logo img { display: block; width: 100%; height: 100%; }
+
 /* Предупреждение: полоса слева, глубокая бумага, без рамки. */
 .banner {
     padding: var(--s-2) var(--s-3);

@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
+import Link from 'next/link';
 import { Dictionary } from '@/components/dictionary/Dictionary';
 import { recentEntries } from '@/server/dictionary';
 import { Nav } from '@/components/Nav';
@@ -23,7 +24,14 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             <body>
                 <div className="app">
                     <header className="topbar">
-                        <Nav />
+                        <div className="topbar__start">
+                            {/* Знак — тот же app/icon.svg, что у вкладки (Next отдаёт его по адресу /icon.svg):
+                                копия разошлась бы с ним при правке. <img>, а не next/image: svg не оптимизируется. */}
+                            <Link href="/" className="topbar__logo">
+                                <img src="/icon.svg" alt="langa" width={24} height={24} />
+                            </Link>
+                            <Nav />
+                        </div>
                         <User name={USER_NAME} />
                     </header>
                     <main>{children}</main>
