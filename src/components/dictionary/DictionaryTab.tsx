@@ -5,7 +5,7 @@ import { dayLabel, entriesWord, journal, markOf, VIEW_COOKIE, type JournalBlock,
 import type { Entry } from '@/server/dictionary/types';
 import { CardView, entrySounds, markStyle, PlayIcon, TYPE_RU } from './CardView';
 import { changeEntry, flushRemovals, removeEntry, undoRemove, useEntries, withChanges } from './entries';
-import { SIZE_MS, usePresence } from './motion';
+import { SIZE_MS, usePresence } from '@/components/widget/motion';
 import { stopAll, toggleSound, useSound } from './sound';
 import './Dictionary.css';
 import './DictionaryTab.css';

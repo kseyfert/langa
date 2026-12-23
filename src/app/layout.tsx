@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { Dictionary } from '@/components/dictionary/Dictionary';
 import { recentEntries } from '@/server/dictionary';
 import { Nav } from '@/components/Nav';
+import { Translator } from '@/components/translator/Translator';
 import { User } from '@/components/User';
 import '@/styles/base.css';
 import '@/styles/App.css';
@@ -36,8 +37,9 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
                     </header>
                     <main>{children}</main>
                 </div>
-                {/* В layout, а не на странице: состояние словарика живёт между переходами. */}
+                {/* В layout, а не на странице: состояние словарика и переводчика живёт между переходами. */}
                 <Dictionary recent={recent} />
+                <Translator />
             </body>
         </html>
     );

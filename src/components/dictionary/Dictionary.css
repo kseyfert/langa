@@ -1,33 +1,17 @@
-/* Виджет словарика (design.md, «Словарик») — второе исключение из «бумаги» после плеера: одно окно
-   на --paper-lift со скруглением --radius-lg и тенью --shadow-lift во всех состояниях, капсулы, свои
-   цвета маркера и своё движение. Раскладка по ширине окна — только на CSS, при загрузке ничего не
-   прыгает: от 1420px — в правом поле (240–340px), 1160–1419 — справа 240px (колонка сдвинута в
-   App.css), уже — круглая кнопка и панель над ней. Ширины и пороги — от колонки .app в 860px. */
+/* Виджет словарика (design.md, «Словарик») — второе исключение из «бумаги» после плеера. Окно, прозрачность,
+   круглая кнопка и движение — общие с переводчиком (widget/widget.css); здесь место окна, капсулы и свои
+   цвета маркера. Раскладка по ширине окна — только на CSS, при загрузке ничего не прыгает: от 1420px —
+   в правом поле (240–340px), 1160–1419 — справа 240px (колонка сдвинута в App.css), уже — круглая
+   кнопка и панель над ней. Ширины и пороги — от колонки .app в 860px. */
 
 /* Обёртка — только для общего onKeyDown: на раскладку не влияет. */
 .dict-root { display: contents; }
 
-.dict { position: fixed; z-index: 10; }
-.dict__shell {
-    position: relative;   /* для гаснущей копии ушедшего содержимого (motion.ts, ghost) */
-    display: flex; flex-direction: column;
-    overflow: hidden;
-    background: var(--paper-lift); border-radius: var(--radius-lg); box-shadow: var(--shadow-lift);
-    container: dict / inline-size;
-    /* Не выше окна браузера: прокручивается середина, верх и кнопки на месте. */
-    max-height: calc(100dvh - 2 * var(--s-4));
-    /* Не в фокусе и без мыши — полупрозрачное: окно стоит рядом с чтением и не должно тянуть взгляд.
-       Фокус внутри (в том числе в iframe YouGlish) или мышь над окном — полностью. */
-    opacity: 0.5;
-    transition: opacity 200ms ease;
-}
-.dict__shell:hover, .dict__shell:focus-within { opacity: 1; }
-/* Без наведения (телефон) панель открывают нажатием — она нужна сейчас, прозрачность только мешала бы. */
-@media (hover: none) { .dict__shell { opacity: 1; } }
+.dict__shell { container: dict / inline-size; }
 
 @media (min-width: 1160px) {
     .dict { top: var(--s-4); }
-    .dict-fab { display: none; }
+    .dict-root .dict-fab { display: none; }
 }
 @media (min-width: 1420px) {
     .dict { left: calc(50% + 430px + var(--s-4)); width: clamp(240px, 50% - 430px - 2 * var(--s-4), 340px); }
@@ -37,37 +21,17 @@
 }
 /* Узкое окно — круглая кнопка в правом нижнем углу, панель над ней. */
 @media (max-width: 1159.98px) {
-    .dict-fab {
-        position: fixed; z-index: 11; right: var(--s-4); bottom: var(--s-4);
-        width: var(--s-6); height: var(--s-6); padding: 0; border-radius: 50%;
-        display: inline-flex; align-items: center; justify-content: center;
-        border: 1px solid var(--speak); background: var(--speak); color: var(--paper); cursor: pointer;
-        box-shadow: 0 6px 20px rgb(0 0 0 / 12%);
-        transition: filter 120ms, background-color 200ms, color 200ms, border-color 200ms;
-    }
-    .dict-fab:hover { filter: brightness(1.15); }
-    .dict-root--open .dict-fab { background: var(--paper-lift); color: var(--ink-soft); border-color: var(--rule); }
+    .dict-fab { right: var(--s-4); }
     .dict {
         display: none;
         right: var(--s-4); bottom: calc(var(--s-6) + var(--s-4) + var(--s-2));
         width: min(400px, 100% - 2 * var(--s-4));
+        --widget-max: var(--widget-panel-max);
     }
-    .dict__shell { max-height: calc(100dvh - var(--s-6) - 3 * var(--s-4) - var(--s-2)); }
     .dict-root--open .dict { display: block; }
 }
 
-/* ── Движение ── Цвет 200 мс, размер 320 мс, кривая без пружин (те же числа — в motion.ts). Появление —
-   через @starting-style под .dict--live: класс встаёт после первой отрисовки, поэтому при загрузке
-   страницы ничего не двигается. prefers-reduced-motion гасит всё правилом base.css. */
-.dict button, .dict input, .dict label {
-    transition: background-color 200ms ease, color 200ms ease, border-color 200ms ease, opacity 200ms ease, transform 120ms ease;
-}
-.dict button:active:not(:disabled) { transform: scale(0.97); }
-.dict__view {
-    display: flex; flex-direction: column; min-height: 0; flex: 0 1 auto;
-    transition: opacity 200ms ease, translate 320ms cubic-bezier(0.2, 0, 0, 1);
-}
-@starting-style { .dict--live .dict__view { opacity: 0; translate: 0 6px; } }
+/* ── Движение ── Общее (кнопки, смена шага) — widget.css; здесь строки и вкладки карточек. */
 /* Строка списка входит и уходит по высоте: соседи сдвигаются плавно, без скачка в конце. */
 .dict-pres {
     display: grid; grid-template-rows: 1fr;
@@ -75,12 +39,12 @@
 }
 .dict-pres > div { min-height: 0; overflow: hidden; }
 .dict-pres--leave { grid-template-rows: 0fr; opacity: 0; pointer-events: none; }
-@starting-style { .dict--live .dict-pres { grid-template-rows: 0fr; opacity: 0; } }
+@starting-style { .widget--live .dict-pres { grid-template-rows: 0fr; opacity: 0; } }
 /* Строка с overflow: hidden срезала бы кольцо фокуса снаружи — внутри строки оно внутрь. */
 .dict-pres :focus-visible { outline-offset: -2px; }
 .dict__slot { transition: opacity 200ms ease; }
 .dict__slot[hidden] { display: none; }
-@starting-style { .dict--live .dict__slot { opacity: 0; } }
+@starting-style { .widget--live .dict__slot { opacity: 0; } }
 
 /* ── Покой: поле и последние записи ── */
 .dict__rest { display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-2); min-height: 0; }

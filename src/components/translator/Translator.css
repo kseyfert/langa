@@ -1,0 +1,80 @@
+/* Переводчик (design.md, «Переводчик») — окно, парное словарику: оболочка, прозрачность, круглая кнопка
+   и движение — общие (widget/widget.css). От 1420px — в левом поле, зеркально словарику; уже — круглая
+   кнопка в левом нижнем углу и панель над ней: на 1160–1419 слева места нет, колонка сдвинута под словарик. */
+
+.tr-root { display: contents; }
+
+@media (min-width: 1420px) {
+    .tr { top: var(--s-4); right: calc(50% + 430px + var(--s-4)); width: clamp(240px, 50% - 430px - 2 * var(--s-4), 340px); }
+    .tr-root .tr-fab { display: none; }
+}
+@media (max-width: 1419.98px) {
+    .tr-fab { left: var(--s-4); }
+    .tr {
+        display: none;
+        left: var(--s-4); bottom: calc(var(--s-6) + var(--s-4) + var(--s-2));
+        width: min(400px, 100% - 2 * var(--s-4));
+        --widget-max: var(--widget-panel-max);
+    }
+    .tr-root--open .tr { display: block; }
+}
+
+.tr__shell { gap: var(--s-1); padding: var(--s-2); }
+
+/* Поле — капсула на бумаге, как у словарика; растёт по тексту, кнопка остаётся внизу справа. Одна строка —
+   высота 48px, и скругление --radius-lg делает её капсулой; выше — скруглённый прямоугольник. */
+.tr__ask {
+    flex: none; display: flex; align-items: flex-end; gap: var(--s-2);
+    padding: var(--s-1) var(--s-1) var(--s-1) var(--s-4);
+    background: var(--paper); border-radius: var(--radius-lg);
+}
+/* 16px, а не --t-sm: iOS приближает страницу при фокусе на поле мельче 16px. Высота — по тексту (JS),
+   не больше 6 строк, дальше прокрутка. */
+.tr__field {
+    flex: 1; min-width: 0; margin: 0; padding: var(--s-2) 0; border: 0; background: transparent; resize: none;
+    font: inherit; font-size: var(--t-md); line-height: 1.5; color: var(--ink);
+    max-height: calc(6 * 1.5em + 2 * var(--s-2)); overflow-y: auto; scrollbar-width: thin;
+}
+.tr__field::placeholder { color: var(--ink-soft); }
+.tr__field:focus-visible { outline-offset: var(--s-1); border-radius: var(--radius); }
+.tr__btn {
+    flex: none; width: var(--s-6); height: var(--s-6); padding: 0; border: 0; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--speak); color: var(--paper); cursor: pointer;
+}
+.tr__btn:disabled { opacity: 0.45; cursor: default; }
+.tr__btn svg { width: 18px; height: 18px; }
+.tr__btn--clear { background: var(--paper-deep); color: var(--ink); }
+.tr__btn--clear svg { width: 16px; height: 16px; }
+/* Спиннер на сливе: кольцо и четверть — цветом текста кнопки. */
+.tr__btn .spinner { border-color: color-mix(in srgb, var(--paper) 35%, transparent); border-top-color: var(--paper); }
+.tr__error { margin: 0; padding: 0 var(--s-3); font-size: var(--t-xs); color: var(--warn); }
+
+.tr__below { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.tr__below:empty { display: none; }
+
+/* Перевод — крупно, как фраза словарика; длинный — мельче. Формы глагола — плашки цвета «действия». */
+.tr__result { display: flex; flex-direction: column; gap: var(--s-3); padding: var(--s-2) var(--s-2) var(--s-3); }
+.tr__to {
+    margin: 0; font-size: var(--t-lg); line-height: 1.3; font-weight: 600; letter-spacing: -0.01em;
+    overflow-wrap: anywhere; white-space: pre-wrap;
+}
+.tr__to--long { font-size: var(--t-md); line-height: 1.45; }
+.tr__forms { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.tr__form {
+    padding: var(--s-1) var(--s-3); border-radius: var(--radius-md); background: var(--mark-action);
+    font-size: var(--t-md); line-height: 1.35; font-weight: 600;
+}
+
+/* Последние переводы — как последние записи словарика: строки под линейкой, без заголовка. */
+.tr__history { padding: 0 var(--s-2); }
+.tr-recent {
+    width: 100%; min-width: 0; display: flex; flex-direction: column; gap: 1px;
+    padding: var(--s-2) 0; border: 0; border-top: var(--line); background: transparent; cursor: pointer;
+    font: inherit; color: var(--ink); text-align: left;
+}
+.tr-recent:first-child { border-top-color: transparent; }
+.tr-recent:focus-visible { outline-offset: -2px; }
+.tr-recent__from, .tr-recent__to { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tr-recent__from { font-size: var(--t-md); line-height: 1.3; font-weight: 600; }
+.tr-recent__to { font-size: var(--t-sm); line-height: 1.35; color: var(--ink-soft); }

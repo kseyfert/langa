@@ -8,8 +8,10 @@ import { entryKey, tokenKey } from '@/server/dictionary/normalize';
 import type { Candidate, Entry, NewEntry, ParseResult } from '@/server/dictionary/types';
 import { CardView, entrySounds, markStyle, PlayIcon, TYPE_RU, type Sound } from './CardView';
 import { addEntry, current as entryNow, useEntries } from './entries';
-import { ghost, usePresence, useShellHeight } from './motion';
+import { ghost, usePresence, useShellHeight } from '@/components/widget/motion';
+import { usePanel } from '@/components/widget/panel';
 import { stopAll, toggleSound, useSound } from './sound';
+import '@/components/widget/widget.css';
 import './Dictionary.css';
 
 // Виджет словарика (dictionary-spec.md §9, design.md «Словарик»): в корневом layout, состояние живёт
@@ -257,6 +259,8 @@ export function Dictionary({ recent: initial }: { recent: Entry[] }) {
         stopAll();
         fab.current?.focus();
     };
+    // Открыли переводчик кнопкой — панель словарика закрывается: открыта одна (widget/panel.ts).
+    usePanel('dict', open, () => { setOpen(false); stopAll(); });
     // Клавиши виджета не доходят до window: там у плеера сессии Esc — пауза, Enter и пробел её снимают.
     // React слушает на document, остановка здесь не пускает событие дальше, к window.
     const onKeyDown = (e: KeyboardEvent) => {
@@ -406,15 +410,15 @@ export function Dictionary({ recent: initial }: { recent: Entry[] }) {
     }
 
     return (
-        <div className={`dict-root${open ? ' dict-root--open' : ''}${live ? ' dict--live' : ''}`} onKeyDown={onKeyDown}>
-            <button ref={fab} type="button" className="dict-fab" aria-expanded={open} aria-controls="dict"
+        <div className={`dict-root${open ? ' dict-root--open' : ''}${live ? ' widget--live' : ''}`} onKeyDown={onKeyDown}>
+            <button ref={fab} type="button" className="widget-fab dict-fab" aria-expanded={open} aria-controls="dict"
                 title={open ? 'Закрыть словарик' : 'Словарик'} aria-label={open ? 'Закрыть словарик' : 'Словарик'}
                 onClick={() => (open ? close() : setOpen(true))}>
                 <Icon name={open ? 'cancel' : 'book'} />
             </button>
-            <aside ref={root} id="dict" className="dict" aria-label="Словарик">
-                <div ref={shell} className="dict__shell">
-                    <div ref={content} key={view} className={`dict__view dict__view--${view}`}>{body}</div>
+            <aside ref={root} id="dict" className="widget dict" aria-label="Словарик" data-widget>
+                <div ref={shell} className="widget__shell dict__shell">
+                    <div ref={content} key={view} className={`widget__view dict__view--${view}`}>{body}</div>
                 </div>
             </aside>
         </div>

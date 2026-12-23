@@ -217,3 +217,8 @@
 @media (max-width: 939.98px) {
     .player__bottom { padding-right: calc(var(--s-6) + var(--s-2)); }
 }
+/* Кнопка переводчика (левый нижний угол) — то же слева: уже 940px и на 1160–1195, где колонка сдвинута
+   влево под словарик и левый край рамки доходит до кнопки. */
+@media (max-width: 939.98px), (min-width: 1160px) and (max-width: 1195.98px) {
+    .player__bottom { padding-left: calc(var(--s-6) + var(--s-2)); }
+}

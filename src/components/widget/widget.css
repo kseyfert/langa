@@ -1,0 +1,51 @@
+/* Окна-виджеты: словарик справа и переводчик слева (design.md, «Словарик», «Переводчик») — исключение из
+   «бумаги», как плеер. Здесь общее: оболочка окна, прозрачность в покое, круглая кнопка узкого режима и
+   движение. Где стоит окно и что внутри — в CSS самого виджета. */
+
+.widget {
+    position: fixed; z-index: 10;
+    /* Панель над круглой кнопкой (узкий режим): не выше окна за вычетом кнопки и отступов. Виджет в
+       узком режиме ставит --widget-max: var(--widget-panel-max). */
+    --widget-panel-max: calc(100dvh - var(--s-6) - 3 * var(--s-4) - var(--s-2));
+}
+.widget__shell {
+    position: relative;   /* для гаснущей копии ушедшего содержимого (motion.ts, ghost) */
+    display: flex; flex-direction: column;
+    overflow: hidden;
+    background: var(--paper-lift); border-radius: var(--radius-lg); box-shadow: var(--shadow-lift);
+    /* Не выше окна браузера: прокручивается середина, верх и кнопки на месте. */
+    max-height: var(--widget-max, calc(100dvh - 2 * var(--s-4)));
+    /* Не в фокусе и без мыши — полупрозрачное: окно стоит рядом с чтением и не должно тянуть взгляд.
+       Фокус внутри (в том числе в iframe YouGlish) или мышь над окном — полностью. */
+    opacity: 0.5;
+    transition: opacity 200ms ease;
+}
+.widget__shell:hover, .widget__shell:focus-within { opacity: 1; }
+/* Без наведения (телефон) панель открывают нажатием — она нужна сейчас, прозрачность только мешала бы. */
+@media (hover: none) { .widget__shell { opacity: 1; } }
+
+/* Круглая кнопка узкого режима; в каком углу и когда её прятать — решает виджет (правилом с корнем
+   виджета: оно сильнее этого при любом порядке файлов). Открытая панель — кнопка становится крестиком на бумаге. */
+.widget-fab {
+    position: fixed; z-index: 11; bottom: var(--s-4);
+    width: var(--s-6); height: var(--s-6); padding: 0; border-radius: 50%;
+    display: inline-flex; align-items: center; justify-content: center;
+    border: 1px solid var(--speak); background: var(--speak); color: var(--paper); cursor: pointer;
+    box-shadow: 0 6px 20px rgb(0 0 0 / 12%);
+    transition: filter 120ms, background-color 200ms, color 200ms, border-color 200ms;
+}
+.widget-fab:hover { filter: brightness(1.15); }
+.widget-fab[aria-expanded='true'] { background: var(--paper-lift); color: var(--ink-soft); border-color: var(--rule); }
+
+/* ── Движение ── Цвет 200 мс, размер 320 мс, кривая без пружин (те же числа — в motion.ts). Появление —
+   через @starting-style под .widget--live: класс встаёт после первой отрисовки, поэтому при загрузке
+   страницы ничего не двигается. prefers-reduced-motion гасит всё правилом base.css. */
+.widget button, .widget input, .widget textarea, .widget label {
+    transition: background-color 200ms ease, color 200ms ease, border-color 200ms ease, opacity 200ms ease, transform 120ms ease;
+}
+.widget button:active:not(:disabled) { transform: scale(0.97); }
+.widget__view {
+    display: flex; flex-direction: column; min-height: 0; flex: 0 1 auto;
+    transition: opacity 200ms ease, translate 320ms cubic-bezier(0.2, 0, 0, 1);
+}
+@starting-style { .widget--live .widget__view { opacity: 0; translate: 0 6px; } }
