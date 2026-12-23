@@ -10,6 +10,7 @@ import { CardView, entrySounds, markStyle, PlayIcon, TYPE_RU, type Sound } from 
 import { addEntry, current as entryNow, useEntries } from './entries';
 import { ghost, usePresence, useShellHeight } from '@/components/widget/motion';
 import { usePanel } from '@/components/widget/panel';
+import { folded, useLit, useReceive } from '@/components/widget/send';
 import { stopAll, toggleSound, useSound } from './sound';
 import '@/components/widget/widget.css';
 import './Dictionary.css';
@@ -98,6 +99,11 @@ export function Dictionary({ recent: initial }: { recent: Entry[] }) {
     const parseReq = useRef<AbortController | null>(null);
     const cardReqs = useRef(new Map<string, AbortController>());
     const focusNext = useRef(false);
+    /** Текст разбора в пути — повтор того же с язычка второго запроса не делает. */
+    const pending = useRef<string | null>(null);
+    /** Панель открыта с язычка: поле фокус не берёт, иначе пропало бы выделение на странице. */
+    const quiet = useRef(false);
+    const [lit, setLit] = useLit();
 
     useEffect(() => setLive(true), []);
     useShellHeight(shell, live);
@@ -120,12 +126,12 @@ export function Dictionary({ recent: initial }: { recent: Entry[] }) {
     }, [view]);
 
     // ── Разбор ──
-    const parse = () => {
-        const source = text.trim();
+    const parse = (source = text.trim()) => {
         if (!source) return;
         parseReq.current?.abort();
         const ctl = new AbortController();
         parseReq.current = ctl;
+        pending.current = source;
         setParsing(true);
         setParseError(null);
         post<ParseResult>('/api/dictionary/parse', { text: source }, ctl.signal).then(
@@ -144,6 +150,7 @@ export function Dictionary({ recent: initial }: { recent: Entry[] }) {
         ).finally(() => {
             if (parseReq.current === ctl) {
                 parseReq.current = null;
+                pending.current = null;
                 setParsing(false);
             }
         });
@@ -198,6 +205,7 @@ export function Dictionary({ recent: initial }: { recent: Entry[] }) {
         dropBuilds();
         parseReq.current?.abort();
         parseReq.current = null;
+        pending.current = null;
         setParsing(false);
         setText('');
         textNow.current = '';
@@ -250,9 +258,30 @@ export function Dictionary({ recent: initial }: { recent: Entry[] }) {
     };
     const dismiss = (key: string) => setRows((rs) => rs.filter((r) => r.key !== key));
 
+    // ── Текст с язычка у выделения ──
+    // Встаёт в поле и сразу разбирается (карточки сами не собираются), заменяя прошлый разбор, карточки,
+    // запись или запрос — как «Отмена» и новый ввод; начатые сохранения идут дальше. Тот же текст на
+    // экране или в пути — без нового запроса. Фокус остаётся на странице: выделение и язычок не пропадают.
+    useReceive('dict', (t) => {
+        setLit(true);
+        if (folded(fab.current) && !open) {
+            quiet.current = true;
+            setOpen(true);
+        }
+        if (pending.current === t || ((view === 'parse' || view === 'cards') && parsed?.source === t)) return;
+        dropBuilds();
+        setParseError(null);
+        setText(t);
+        textNow.current = t;
+        if (view !== 'rest') go('rest');
+        parse(t);
+    });
+
     // ── Панель, клавиши ──
     useEffect(() => {
-        if (open) field.current?.focus({ preventScroll: true });
+        if (!open) return;
+        if (quiet.current) quiet.current = false;
+        else field.current?.focus({ preventScroll: true });
     }, [open]);
     const close = () => {
         setOpen(false);
@@ -416,7 +445,7 @@ export function Dictionary({ recent: initial }: { recent: Entry[] }) {
                 onClick={() => (open ? close() : setOpen(true))}>
                 <Icon name={open ? 'cancel' : 'book'} />
             </button>
-            <aside ref={root} id="dict" className="widget dict" aria-label="Словарик" data-widget>
+            <aside ref={root} id="dict" className={`widget dict${lit ? ' widget--lit' : ''}`} aria-label="Словарик" data-widget>
                 <div ref={shell} className="widget__shell dict__shell">
                     <div ref={content} key={view} className={`widget__view dict__view--${view}`}>{body}</div>
                 </div>

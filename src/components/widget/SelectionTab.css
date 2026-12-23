@@ -1,0 +1,23 @@
+/* Язычок у выделения (design.md, «Язычок у выделения»): выделение продолжается вниз вкладкой того же
+   цвета (--selection), без тени и рамки, скругления снизу. Место ставит SelectionTab.tsx (transform). */
+.sel-tab {
+    position: fixed; left: 0; top: 0; z-index: 12;
+    display: flex; padding: 0 var(--s-1) var(--s-1);
+    background: var(--selection); border-radius: 0 0 var(--radius-md) var(--radius-md);
+    user-select: none;
+    animation: sel-tab-in 200ms cubic-bezier(0.2, 0, 0, 1);
+}
+/* Последняя строка у́же язычка — скруглён и левый верхний угол: иначе он торчал бы острым углом. */
+.sel-tab--slim { border-top-left-radius: var(--radius-md); }
+/* Снизу места нет — над первой строкой: всё зеркально. */
+.sel-tab--above { padding: var(--s-1) var(--s-1) 0; border-radius: var(--radius-md) var(--radius-md) 0 0; }
+.sel-tab--above.sel-tab--slim { border-bottom-left-radius: var(--radius-md); }
+.sel-tab__btn {
+    width: calc(var(--s-5) + var(--s-1)); height: var(--s-5); padding: 0;
+    display: flex; align-items: center; justify-content: center;
+    border: 0; border-radius: calc(var(--radius-md) - var(--s-1)); background: none; color: var(--speak); cursor: pointer;
+    transition: background-color 200ms ease, color 200ms ease, transform 120ms ease;
+}
+.sel-tab__btn:hover { background: var(--speak); color: var(--paper); }
+.sel-tab__btn:active { transform: scale(0.97); }
+@keyframes sel-tab-in { from { opacity: 0; } }

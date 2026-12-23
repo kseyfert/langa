@@ -71,6 +71,9 @@
     --mark-phrase:  #e3b9d6;  --mark-phrase-soft:  #f7e9f2;
     /* Плашки словарика: выражения во фразе, вкладки, предупреждение, рамка YouGlish. */
     --radius-md: 12px;
+
+    /* Выделение текста на сайте и язычок у него («Перевести», «В словарик») — один цвет, бледная слива. */
+    --selection: #e7d2e1;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -95,5 +98,6 @@
         --mark-thing:   #345775;  --mark-thing-soft:   #25323d;
         --mark-action:  #3a5f42;  --mark-action-soft:  #27352a;
         --mark-phrase:  #74406a;  --mark-phrase-soft:  #3d2b38;
+        --selection: #54384b;
     }
 }

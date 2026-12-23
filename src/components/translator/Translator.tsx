@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from
 import { Icon } from '@/components/Icon';
 import { ghost, useShellHeight } from '@/components/widget/motion';
 import { usePanel } from '@/components/widget/panel';
+import { folded, useLit, useReceive } from '@/components/widget/send';
 import '@/components/widget/widget.css';
 import './Translator.css';
 
@@ -56,6 +57,11 @@ export function Translator() {
     const field = useRef<HTMLTextAreaElement>(null);
     const fab = useRef<HTMLButtonElement>(null);
     const req = useRef<AbortController | null>(null);
+    /** Текст запроса в пути — повтор того же с язычка второго запроса не делает. */
+    const pending = useRef<string | null>(null);
+    /** Панель открыта с язычка: поле фокус не берёт, иначе пропало бы выделение на странице. */
+    const quiet = useRef(false);
+    const [lit, setLit] = useLit();
 
     // История — после гидратации (на сервере её нет); движение включается кадром позже, чтобы окно,
     // выросшее под историю при загрузке, не анимировалось.
@@ -91,12 +97,15 @@ export function Translator() {
         });
     };
 
+    /** Перевести поле (Enter, стрелка): уже переведённое не переводится заново. */
     const translate = () => {
-        const source = text.trim();
-        if (!source || result) return;
+        if (text.trim() && !result) request(text.trim());
+    };
+    const request = (source: string) => {
         req.current?.abort();
         const ctl = new AbortController();
         req.current = ctl;
+        pending.current = source;
         setBusy(true);
         setError(null);
         fetch('/api/translate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: source }), signal: ctl.signal })
@@ -114,6 +123,7 @@ export function Translator() {
             .finally(() => {
                 if (req.current !== ctl) return;
                 req.current = null;
+                pending.current = null;
                 setBusy(false);
             });
     };
@@ -122,6 +132,7 @@ export function Translator() {
     const drop = () => {
         req.current?.abort();
         req.current = null;
+        pending.current = null;
         setBusy(false);
     };
     const edit = (value: string) => {
@@ -136,9 +147,29 @@ export function Translator() {
         field.current?.focus({ preventScroll: true });
     };
 
+    // ── Текст с язычка у выделения ──
+    // Встаёт в поле и сразу переводится, заменяя прошлый перевод или запрос; тот же текст на экране или
+    // в пути — без нового запроса. Фокус остаётся на странице: выделение и язычок не пропадают.
+    useReceive('translator', (t) => {
+        setLit(true);
+        if (folded(fab.current) && !open) {
+            quiet.current = true;
+            setOpen(true);
+        }
+        if (result?.from === t || pending.current === t) return;
+        if (result) swap();
+        drop();
+        setText(t);
+        setResult(null);
+        setError(null);
+        request(t);
+    });
+
     // ── Панель, клавиши ──
     useEffect(() => {
-        if (open) field.current?.focus({ preventScroll: true });
+        if (!open) return;
+        if (quiet.current) quiet.current = false;
+        else field.current?.focus({ preventScroll: true });
     }, [open]);
     const close = () => {
         setOpen(false);
@@ -161,7 +192,7 @@ export function Translator() {
                 onClick={() => (open ? close() : setOpen(true))}>
                 <Icon name={open ? 'cancel' : 'swap'} />
             </button>
-            <aside ref={root} id="translator" className="widget tr" aria-label="Переводчик" data-widget>
+            <aside ref={root} id="translator" className={`widget tr${lit ? ' widget--lit' : ''}`} aria-label="Переводчик" data-widget>
                 <div ref={shell} className="widget__shell tr__shell">
                     <div className="tr__ask">
                         <textarea ref={field} className="tr__field" rows={1} placeholder="Перевести" aria-label="Текст для перевода"

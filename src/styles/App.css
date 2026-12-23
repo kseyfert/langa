@@ -114,3 +114,12 @@ h2 {
 @media (max-width: 1419.98px) {
     .app { padding-bottom: calc(var(--s-7) + var(--s-6)); }
 }
+
+/* Выделение — свой цвет, бледная слива: язычок у выделения (SelectionTab) того же цвета, и они выглядят
+   одним целым. Не совсем непрозрачный: полностью непрозрачный фон ::selection браузер смягчает сам, и
+   выделение разошлось бы с язычком. */
+::selection { background: color-mix(in srgb, var(--selection) 99%, transparent); }
+
+/* Кнопка расширения Google Translate у выделения: у сайта свой язычок с переводом. Расширение вставляет
+   её элементом #gtx-trans; больше от него ничего не трогаем. */
+#gtx-trans { display: none !important; }

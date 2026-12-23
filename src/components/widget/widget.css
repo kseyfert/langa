@@ -21,6 +21,8 @@
     transition: opacity 200ms ease;
 }
 .widget__shell:hover, .widget__shell:focus-within { opacity: 1; }
+/* Текст пришёл с язычка у выделения — окно непрозрачно до следующего нажатия мыши вне окон и язычка (send.ts). */
+.widget--lit .widget__shell { opacity: 1; }
 /* Без наведения (телефон) панель открывают нажатием — она нужна сейчас, прозрачность только мешала бы. */
 @media (hover: none) { .widget__shell { opacity: 1; } }
 

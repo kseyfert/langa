@@ -139,6 +139,7 @@ function nextExercise(units: PlannerUnit[], exercises: PlannerExercise[], attemp
 ### Переводчик
 - **Отдельный модуль, парный словарику** (`translator-spec.md`): окно слева в корневом layout, обычный перевод через Google Cloud Translation Basic v2 (`GOOGLE_TRANSLATE_KEY`, только на сервере). Ни базы, ни модели: история — 5 последних переводов в `localStorage`. Словарик и переводчик друг о друге не знают; общее у них — окно и движение (`src/components/widget/`: `widget.css`, `motion.ts`, `panel.ts` — открыта одна панель) и правило `focusQuietly` (`[data-widget]`).
 - Запрос — route handler (`src/app/api/translate/`), а не server action: по той же причине, что у словарика.
+- **Язычок у выделения** (`widget/SelectionTab.tsx`, в корневом layout) — «Перевести» и «В словарик» у выделенного текста (`translator-spec.md` §3). С окнами он связан только событием на window (`widget/send.ts`): язычок не знает виджетов, виджеты — язычка; так же устроено «открыта одна панель» (`panel.ts`).
 - **Три формы глагола считает код**, не модель (`src/server/translate/forms.ts`): частоты WordNet (`content/wordnet/verbs.tsv`) решают, глагол ли слово; формы — таблица неправильных глаголов и правила, удвоение согласной — по ударению из Britfone (`tasks/britfone.ts`).
 
 ### Синтез речи
