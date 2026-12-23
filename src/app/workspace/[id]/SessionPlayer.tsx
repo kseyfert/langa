@@ -20,13 +20,18 @@ const DEFAULT_MIN = 15;
 const AUTO_PAUSE = true;
 const AUTO_RESUME_MS = 60_000;
 
-// Длительность запоминается в браузере — удобство, а не данные.
-const MIN_KEY = 'langa:session-min';
-const readMin = () => {
-    try { const m = Number(localStorage.getItem(MIN_KEY)); return (TIMES as readonly number[]).includes(m) ? m : DEFAULT_MIN; } catch { return DEFAULT_MIN; }
+// Длительность запоминается в браузере — удобство, а не данные. Своя у каждой области: на грамматику
+// и на лексику обычно уходит разное время. Своей ещё нет — общая из прежних версий (одна на все области).
+const OLD_MIN_KEY = 'langa:session-min';
+const minKey = (workspaceId: number) => `${OLD_MIN_KEY}:${workspaceId}`;
+const readMin = (workspaceId: number) => {
+    try {
+        const valid = (v: string | null) => (TIMES as readonly number[]).includes(Number(v)) ? Number(v) : null;
+        return valid(localStorage.getItem(minKey(workspaceId))) ?? valid(localStorage.getItem(OLD_MIN_KEY)) ?? DEFAULT_MIN;
+    } catch { return DEFAULT_MIN; }
 };
-const saveMin = (m: number) => {
-    try { localStorage.setItem(MIN_KEY, String(m)); } catch { /* без памяти — не страшно */ }
+const saveMin = (workspaceId: number, m: number) => {
+    try { localStorage.setItem(minKey(workspaceId), String(m)); } catch { /* без памяти — не страшно */ }
 };
 
 /** warmupHtml — статья юнита для разминки перед заданием (первое по юниту за сегодня); null — без разминки. */
@@ -106,7 +111,7 @@ export function SessionPlayer({ workspaceId }: { workspaceId: number }) {
     const [summary, setSummary] = useState<Summary | null>(null);
 
     // Из localStorage — после монтирования: на сервере его нет, иначе разойдётся гидратация.
-    useEffect(() => setMin(readMin()), []);
+    useEffect(() => setMin(readMin(workspaceId)), [workspaceId]);
 
     const paused = pausedAt != null;
     const running = endAt != null && !paused;
@@ -369,7 +374,7 @@ export function SessionPlayer({ workspaceId }: { workspaceId: number }) {
 
     const pick = (m: number) => {
         setMin(m);
-        saveMin(m);
+        saveMin(workspaceId, m);
     };
 
     const frame = (cls: string, children: ReactNode) => (
