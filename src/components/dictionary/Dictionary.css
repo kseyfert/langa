@@ -18,7 +18,7 @@
     max-height: calc(100dvh - 2 * var(--s-4));
     /* Не в фокусе и без мыши — полупрозрачное: окно стоит рядом с чтением и не должно тянуть взгляд.
        Фокус внутри (в том числе в iframe YouGlish) или мышь над окном — полностью. */
-    opacity: 0.75;
+    opacity: 0.5;
     transition: opacity 200ms ease;
 }
 .dict__shell:hover, .dict__shell:focus-within { opacity: 1; }
