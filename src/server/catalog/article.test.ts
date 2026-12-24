@@ -89,3 +89,56 @@ test('сырой HTML и javascript:-ссылки не исполняются', 
     assert.match(html, /&lt;script&gt;/);
     assert.match(html, /и клик<\/p>/);
 });
+
+/** Места полей ответов в HTML: ключ, вид и данные. */
+function fields(html: string): { key: string; kind: string; options?: unknown; hint?: string }[] {
+    const unq = (s: string) => s.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+    return [...html.matchAll(/<(?:span|div) class="answer answer--\w+" data-answer="([^"]+)" data-kind="(\w+)"((?: data-\w+="[^"]*")*)>/g)].map((m) => {
+        const f: { key: string; kind: string; options?: unknown; hint?: string } = { key: m[1], kind: m[2] };
+        const opt = / data-options="([^"]*)"/.exec(m[3]);
+        const hint = / data-hint="([^"]*)"/.exec(m[3]);
+        if (opt) f.options = JSON.parse(unq(opt[1]));
+        if (hint) f.hint = unq(hint[1]);
+        return f;
+    });
+}
+
+test('поля ответов: строка, выбор, многострочное с подсказкой и без', () => {
+    const html = renderArticle([
+        'She is very [[ex1-1]] today.',
+        '',
+        'I saw [[ex2-1: a / an / the]] owl.',
+        '',
+        '```input match-summary',
+        'Напиши, о чём текст',
+        '```',
+        '',
+        '```input essay',
+        '```',
+    ].join('\n'));
+    assert.deepEqual(fields(html), [
+        { key: 'ex1-1', kind: 'line' },
+        { key: 'ex2-1', kind: 'choice', options: ['a', 'an', 'the'] },
+        { key: 'match-summary', kind: 'area', hint: 'Напиши, о чём текст' },
+        { key: 'essay', kind: 'area' },
+    ]);
+    assert.match(html, /<p>She is very <span class="answer answer--line"[^>]*><\/span> today\.<\/p>/);
+    assert.doesNotMatch(html, /<pre>/);
+});
+
+test('поле в пункте списка и в ячейке таблицы', () => {
+    const html = renderArticle('1. He [[ex1-1]] home.\n2. They [[ex1-2: go / goes]] out.\n\n| A | B |\n|---|---|\n| x [[ex3-1]] | y |\n');
+    assert.match(html, /<li>He <span class="answer answer--line" data-answer="ex1-1"/);
+    assert.match(html, /<li>They <span class="answer answer--choice" data-answer="ex1-2"/);
+    assert.match(html, /<td>x <span class="answer answer--line" data-answer="ex3-1"/);
+});
+
+test('[[…]] в коде — текст; ключ повторился или вариант один — тоже текст', () => {
+    const html = renderArticle('Код `[[ex1-1]]`.\n\n```\n[[ex1-2]]\n```\n\nОдин [[ex1-3]], опять [[ex1-3]], вариант [[ex1-4: one]], кириллица [[упр1]].');
+    assert.deepEqual(fields(html), [{ key: 'ex1-3', kind: 'line' }]);
+    assert.match(html, /<code>\[\[ex1-1\]\]<\/code>/);
+    assert.match(html, /<pre><code>\[\[ex1-2\]\]\n<\/code><\/pre>/);
+    assert.match(html, /опять \[\[ex1-3\]\], вариант \[\[ex1-4: one\]\], кириллица \[\[упр1\]\]/);
+    // Ключи — на одну статью: в следующей тот же ключ снова поле.
+    assert.deepEqual(fields(renderArticle('[[ex1-3]]')), [{ key: 'ex1-3', kind: 'line' }]);
+});

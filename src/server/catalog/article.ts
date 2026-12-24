@@ -109,8 +109,59 @@ function embedHtml(e: Exclude<Embed, { kind: 'youglish' }>, caption: string | nu
 
 const SAFE_HREF = /^(https?:|mailto:|#|\/)/i;
 
+/** Ответы в полях статьи: ключ поля → текст. */
+export type Answers = Record<string, string>;
+
+/** Ключ поля ответа: латиница, цифры, дефис (catalog-spec.md, «Поля ответов»). */
+export const ANSWER_KEY = /^[A-Za-z0-9-]+$/;
+/** [[ключ]] или [[ключ: a / an / the]] в тексте строки. */
+const INLINE_FIELD = /^\[\[([A-Za-z0-9-]+)(?:\s*:\s*([^\]\n]+?))?\s*\]\]/;
+/** Язык блока кода многострочного поля: «input ключ». */
+const AREA_LANG = /^input\s+([A-Za-z0-9-]+)\s*$/;
+
+type FieldToken = { type: 'answerField'; raw: string; key: string; options: string[] | null };
+
+/**
+ * Места полей ответов: сами поля ставит Article.tsx (на сервере — пустая рамка того же размера). Ключ
+ * встречается второй раз — разметка остаётся текстом: два поля с одним ответом путали бы.
+ */
+function fieldHtml(seen: Set<string>, raw: string, key: string, kind: 'line' | 'choice' | 'area', extra: Record<string, string> = {}): string {
+    if (seen.has(key)) return escape(raw);
+    seen.add(key);
+    const data = Object.entries(extra).map(([k, v]) => ` data-${k}="${escape(v)}"`).join('');
+    const tag = kind === 'area' ? 'div' : 'span';
+    return `<${tag} class="answer answer--${kind}" data-answer="${key}" data-kind="${kind}"${data}></${tag}>${kind === 'area' ? '\n' : ''}`;
+}
+
+/** Ключи уже поставленных полей — на один вызов renderArticle (marked синхронный). */
+let seen = new Set<string>();
+
 const marked = new Marked({
+    extensions: [{
+        name: 'answerField',
+        level: 'inline',
+        start: (src: string) => src.indexOf('[['),
+        tokenizer(src: string): FieldToken | undefined {
+            const m = INLINE_FIELD.exec(src);
+            if (!m) return undefined;
+            const options = m[2] ? m[2].split('/').map((o) => o.trim()).filter(Boolean) : null;
+            if (options && options.length < 2) return undefined;
+            return { type: 'answerField', raw: m[0], key: m[1], options };
+        },
+        renderer(t) {
+            const f = t as unknown as FieldToken;
+            return f.options
+                ? fieldHtml(seen, f.raw, f.key, 'choice', { options: JSON.stringify(f.options) })
+                : fieldHtml(seen, f.raw, f.key, 'line');
+        },
+    }],
     renderer: {
+        // Блок кода «input ключ» — многострочное поле; текст блока — подсказка в пустом поле.
+        code({ lang, text, raw }: Tokens.Code) {
+            const m = AREA_LANG.exec(lang ?? '');
+            if (!m) return false;
+            return seen.has(m[1]) ? `<pre><code>${escape(raw)}</code></pre>\n` : fieldHtml(seen, raw, m[1], 'area', text.trim() ? { hint: text.trim() } : {});
+        },
         // Абзац из ссылок YouGlish — один виджет со списком слов. Иначе ссылка одна в своём абзаце
         // (голый URL или [подпись](URL)) с адресом из EMBED_HOSTS — встроенный элемент.
         paragraph({ tokens }: Tokens.Paragraph) {
@@ -136,5 +187,6 @@ const marked = new Marked({
 
 /** Статья юнита (markdown) → HTML для Article.tsx. Чистая функция: рендерится на сервере. */
 export function renderArticle(md: string): string {
+    seen = new Set();
     return marked.parse(md, { async: false });
 }

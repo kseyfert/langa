@@ -1,7 +1,8 @@
 import { marked } from 'marked';
 import { notFound } from 'next/navigation';
 import { getWorkspace, hasTasks, listUnits, unitTypes, type Unit, type Workspace } from '@/server/catalog';
-import { renderArticle } from '@/server/catalog/article';
+import { answersOfWorkspace } from '@/server/catalog/answers';
+import { renderArticle, type Answers } from '@/server/catalog/article';
 import { UnitMap } from '@/components/UnitMap';
 import { unitMapSections } from '@/components/unitMapSections';
 import { workspaceContent } from '@/server/content';
@@ -41,6 +42,9 @@ function plural(n: number, one: string, few: string, many: string): string {
     return `${n} ${w}`;
 }
 
+/** Один пустой объект на все юниты без ответов: пропсы не меняются от перерисовки к перерисовке. */
+const NO_ANSWERS: Answers = {};
+
 export default async function WorkspacePage({ params }: { params: Promise<{ id: string }> }) {
     const id = Number((await params).id);
     if (!Number.isSafeInteger(id) || id <= 0) notFound();
@@ -48,8 +52,10 @@ export default async function WorkspacePage({ params }: { params: Promise<{ id: 
     let units: Unit[];
     let ratings: Map<number, UnitRating>;
     let types: string[];
+    let answers: Map<number, Answers>;
     try {
-        [workspace, units, ratings] = await Promise.all([getWorkspace(id), listUnits(id), unitRatings()]);
+        // Ответы в полях статей — одним запросом на область, а не по запросу на юнит.
+        [workspace, units, ratings, answers] = await Promise.all([getWorkspace(id), listUnits(id), unitRatings(), answersOfWorkspace(id)]);
         types = workspace ? (await workspaceContent(id)).types : [];
     } catch (e) {
         return (
@@ -114,6 +120,7 @@ export default async function WorkspacePage({ params }: { params: Promise<{ id: 
                                             title={u.title}
                                             summaryRu={u.summaryRu}
                                             articleHtml={u.article.trim() ? renderArticle(u.article) : null}
+                                            answers={answers.get(u.id) ?? NO_ANSWERS}
                                             guideHtml={u.guide.trim() ? marked.parse(u.guide, { async: false }) : null}
                                             deps={depsOf(u)}
                                             rating={ratings.get(u.id) ?? null}

@@ -7,7 +7,7 @@ import { Icon } from '@/components/Icon';
 import { AnyExercise } from '@/components/exercises/AnyExercise';
 import { ActionsSlot } from '@/components/exercises/ExerciseActions';
 import type { ExerciseView } from '@/server/tasks';
-import { nextSessionExercise, prepareNextExercise, sessionSummary } from '@/app/actions';
+import { nextSessionExercise, prepareNextExercise, sessionSummary, type Warmup } from '@/app/actions';
 import { PLANNER_CONFIG } from '@/server/learner/planner';
 import { SessionSummary } from './SessionSummary';
 import { focusQuietly } from '@/components/focusQuietly';
@@ -34,8 +34,8 @@ const saveMin = (workspaceId: number, m: number) => {
     try { localStorage.setItem(minKey(workspaceId), String(m)); } catch { /* без памяти — не страшно */ }
 };
 
-/** warmupHtml — статья юнита для разминки перед заданием (первое по юниту за сегодня); null — без разминки. */
-type Current = { exercise: ExerciseView; targetName: string; warmupHtml: string | null };
+/** warmup — статья юнита для разминки перед заданием (первое по юниту за сегодня); null — без разминки. */
+type Current = { exercise: ExerciseView; targetName: string; warmup: Warmup | null };
 type Summary = Awaited<ReturnType<typeof sessionSummary>>;
 type Mark = 'ok' | 'bad' | 'skip';
 /** Отметка в ряду ответов — с заданием: засчитанное оспаривание меняет отметку именно его, даже после «Дальше». */
@@ -245,7 +245,7 @@ export function SessionPlayer({ workspaceId }: { workspaceId: number }) {
     const show = (c: Current) => {
         seen.current.push(c.exercise.id);
         setCurrent(c);
-        setWarming(c.warmupHtml != null);
+        setWarming(c.warmup != null);
         void prepareNextExercise(workspaceId);
     };
 
@@ -255,7 +255,7 @@ export function SessionPlayer({ workspaceId }: { workspaceId: number }) {
             const res = await nextSessionExercise(workspaceId);
             if (id !== run.current) return;
             if (!res.ok) return setError(res.error);
-            show({ exercise: res.exercise, targetName: res.targetName, warmupHtml: res.warmupHtml });
+            show({ exercise: res.exercise, targetName: res.targetName, warmup: res.warmup });
         });
     };
 
@@ -291,7 +291,7 @@ export function SessionPlayer({ workspaceId }: { workspaceId: number }) {
                 resize('close');
                 return setError(res.error);
             }
-            show({ exercise: res.exercise, targetName: res.targetName, warmupHtml: res.warmupHtml });
+            show({ exercise: res.exercise, targetName: res.targetName, warmup: res.warmup });
             setEndAt(Date.now() + min * 60_000);
         });
     };
@@ -449,7 +449,7 @@ export function SessionPlayer({ workspaceId }: { workspaceId: number }) {
                 ) : current && warming ? (
                     <div className="player__exercise player__warmup">
                         <p className="player__unit">Разминка · {current.targetName}</p>
-                        <Article html={current.warmupHtml!} />
+                        <Article html={current.warmup!.html} unitId={current.warmup!.unitId} answers={current.warmup!.answers} />
                     </div>
                 ) : current && (
                     <div className="player__exercise">

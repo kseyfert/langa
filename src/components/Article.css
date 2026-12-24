@@ -1,4 +1,4 @@
-/* Статья юнита — общий компонент: в раскрытой строке каталога, позже в разминке сессии.
+/* Статья юнита — общий компонент: в раскрытой строке каталога и в разминке сессии.
    Тот же тихий вид, что у guide, но текст для человека: курсив — не ошибка, а выделение. */
 .article { font-size: var(--t-sm); }
 .article > * { margin: 0; }
@@ -91,3 +91,33 @@
     padding: 0 !important; border: 0 !important;
     font-size: var(--t-xs) !important; font-style: normal !important; color: var(--ink-soft);
 }
+
+/* Поля ответов (catalog-spec.md, «Поля ответов»): вид общего поля ввода (.input) и переключателя (.choice).
+   До отрисовки поля на его месте — пустая рамка того же размера: строка не прыгает, когда поле встаёт. */
+.answer { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-1); max-width: 100%; vertical-align: baseline; }
+.answer--line:empty, .answer--choice:empty {
+    width: 6ch; height: 1.5em; vertical-align: middle;
+    border: var(--line); border-radius: var(--radius); background: var(--paper);
+}
+/* Ширина растёт с текстом (field-sizing; где его нет — атрибут size). Поле в строке текста — без полей
+   сверху и снизу: иначе строка с полем выше соседних. */
+.answer__line { field-sizing: content; min-width: 6ch; max-width: 100%; padding-block: 0; padding-inline: var(--s-1); }
+/* Варианты лежат на фоне строки, а он меняется (раскрытая строка — --paper-deep): своя подложка, как у поля. */
+.answer__choice { background: var(--paper); vertical-align: baseline; }
+.answer__choice .choice__opt { font-size: var(--t-sm); padding-block: 0; }
+.answer--area { display: flex; flex-direction: column; align-items: stretch; gap: var(--s-1); }
+.answer--area:empty { min-height: calc(3 * 1.5em + 2 * var(--s-1)); border: var(--line); border-radius: var(--radius); background: var(--paper); }
+/* Высоту по тексту ставит Article (ArticleAnswers.tsx): прокрутки внутри нет. */
+.answer__area { width: 100%; line-height: 1.5; resize: none; overflow: hidden; }
+.answer__area::placeholder { color: var(--ink-soft); }
+.answer__error { font-size: var(--t-xs); color: var(--warn); }
+
+/* Ответы, полей которых в статье больше нет: текстом в конце, подпись капителью, ключ — данные. */
+.article__orphans { padding-top: var(--s-2); border-top: var(--line); }
+.article__orphans-title {
+    margin: 0; font-size: var(--t-xs); font-weight: 500; text-transform: uppercase; letter-spacing: 0.06em;
+    color: var(--ink-soft);
+}
+.article__orphans dl { margin: var(--s-1) 0 0; display: flex; flex-direction: column; gap: var(--s-2); }
+.article__orphans dt { font-size: var(--t-xs); color: var(--ink-soft); }
+.article__orphans dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }

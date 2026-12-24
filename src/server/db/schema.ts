@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { bigint, boolean, check, index, integer, jsonb, pgTable, text, timestamp, unique } from 'drizzle-orm/pg-core';
+import { bigint, boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique } from 'drizzle-orm/pg-core';
 import { ENTRY_TYPES, type EntryAudio, type EntryExample, type EntryType } from '../dictionary/types';
 import {
     EXERCISE_TYPES, VERDICTS,
@@ -52,6 +52,19 @@ export const units = pgTable(
         unique('units_workspace_book_number_unique').on(t.workspaceId, t.book, t.number),
         index('units_workspace_book_idx').on(t.workspaceId, t.book),
     ],
+);
+
+// Ответы в полях статьи юнита (catalog-spec.md, «Поля ответов»): отдельно от статьи, чтобы её правка их не
+// стирала. Не проверяются и никуда не идут — ни в рейтинг, ни в промпты. Триггер updated_at и RLS — руками.
+export const articleAnswers = pgTable(
+    'article_answers',
+    {
+        unitId: bigint('unit_id', { mode: 'number' }).notNull().references(() => units.id, { onDelete: 'restrict' }),
+        key: text('key').notNull(),
+        value: text('value').notNull(),
+        updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    },
+    (t) => [primaryKey({ columns: [t.unitId, t.key] })],
 );
 
 // Поля и правила — specs/exercise-spec.md §5. RLS дописан в миграцию руками.

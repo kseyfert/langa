@@ -3,7 +3,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from '@/components/Icon';
-import type { YouglishItem } from '@/server/catalog/article';
+import type { Answers, YouglishItem } from '@/server/catalog/article';
+import { AnswerField, fieldOf, useAnswers, type FieldSpec } from './ArticleAnswers';
 import './Article.css';
 
 type YGWidget = {
@@ -299,17 +300,39 @@ export function Youglish({ YG, items }: { YG: YGApi; items: YouglishItem[] }) {
 }
 
 type Open = { key: number; host: HTMLElement; items: YouglishItem[] };
+type Placed = { host: HTMLElement; spec: FieldSpec; gen: number };
+
+/** Поколение мест полей: новая статья — новые узлы, порталы ставятся заново. */
+let placings = 0;
 
 /**
  * Статья юнита (catalog-spec.md, «Статья юнита»): HTML готовит на сервере renderArticle. Здесь — только
  * встроенное, которое грузится, когда его место видно (строка раскрыта): видео получает src, на место
  * .article__yg встаёт виджет YouGlish. Раньше — нет: свёрнутых статей на странице десятки, их видео
  * грузились бы все разом, а каждый виджет тратит поиск из дневной квоты YouGlish.
+ *
+ * Поля ответов (catalog-spec.md, «Поля ответов») — на места .answer, сразу после отрисовки; ответы — answers
+ * с сервера, дальше живут здесь (useAnswers). Ответ, поля которого в статье больше нет, — в конце статьи.
  */
-export function Article({ html }: { html: string }) {
+export function Article({ html, unitId, answers }: { html: string; unitId: number; answers: Answers }) {
     const box = useRef<HTMLDivElement>(null);
     const [YG, setYG] = useState<YGApi | null>(null);
     const [open, setOpen] = useState<Open[]>([]);
+    const [fields, setFields] = useState<Placed[] | null>(null);
+    const { values, errors, change, send } = useAnswers(unitId, answers);
+
+    // До отрисовки: пустые рамки мест сразу становятся полями, без мигания.
+    useLayoutEffect(() => {
+        const placed: Placed[] = [];
+        const gen = ++placings;
+        for (const host of box.current!.querySelectorAll<HTMLElement>('.answer[data-answer]')) {
+            const spec = fieldOf(host);
+            if (!spec) continue;
+            host.replaceChildren();
+            placed.push({ host, spec, gen });
+        }
+        setFields(placed);
+    }, [html]);
 
     useEffect(() => {
         const slots = [...box.current!.querySelectorAll<HTMLElement>('.article__yg, iframe[data-src]')];
@@ -347,6 +370,34 @@ export function Article({ html }: { html: string }) {
             {/* Статью пишет сам пользователь; сырой HTML в ней renderArticle показывает текстом. */}
             <div ref={box} className="article" dangerouslySetInnerHTML={{ __html: html }} />
             {YG && open.map((o) => createPortal(<Youglish YG={YG} items={o.items} />, o.host, o.key))}
+            {fields?.map(({ host, spec, gen }) => createPortal(
+                <AnswerField spec={spec} value={values[spec.key] ?? ''} error={errors[spec.key]}
+                    change={(v, at) => change(spec.key, v, at)} leave={() => send(spec.key)} />,
+                host, `${gen}:${spec.key}`,
+            ))}
+            {fields && <Orphans values={values} keys={fields.map((f) => f.spec.key)} />}
         </>
+    );
+}
+
+/**
+ * Ответы, полей которых в статье больше нет (ключ переименовали или убрали): не удаляются, а показываются
+ * текстом в конце статьи — ответ не пропадает от правки статьи.
+ */
+function Orphans({ values, keys }: { values: Answers; keys: string[] }) {
+    const left = Object.entries(values).filter(([k, v]) => v.trim() && !keys.includes(k));
+    if (!left.length) return null;
+    return (
+        <div className="article__orphans">
+            <p className="article__orphans-title">Ответы без поля в статье</p>
+            <dl>
+                {left.map(([k, v]) => (
+                    <div key={k}>
+                        <dt className="mono">{k}</dt>
+                        <dd>{v}</dd>
+                    </div>
+                ))}
+            </dl>
+        </div>
     );
 }

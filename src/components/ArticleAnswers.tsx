@@ -1,0 +1,185 @@
+'use client';
+
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { saveArticleAnswer } from '@/app/actions';
+import type { Answers } from '@/server/catalog/article';
+
+// Поля ответов в статье юнита (catalog-spec.md, «Поля ответов»; вид — design.md, «Статья юнита»). Места полей
+// ставит renderArticle, поля — Article.tsx порталами. Ответы не проверяются и никуда не идут: только сохраняются.
+
+/** Пауза в наборе, после которой ответ сохраняется сам. */
+const SAVE_AFTER_MS = 800;
+/** Одна статья юнита бывает на странице дважды (разминка и строка каталога) — набранное в одной видно в другой. */
+const SYNC = 'article-answer';
+type Sync = { unitId: number; key: string; value: string; from: number };
+
+let instances = 0;
+
+export type FieldSpec =
+    | { kind: 'line'; key: string }
+    | { kind: 'choice'; key: string; options: string[] }
+    | { kind: 'area'; key: string; hint: string };
+
+/** Поле из места, которое поставил renderArticle; не того вида — null. */
+export function fieldOf(host: HTMLElement): FieldSpec | null {
+    const key = host.dataset.answer;
+    if (!key) return null;
+    switch (host.dataset.kind) {
+        case 'line': return { kind: 'line', key };
+        case 'area': return { kind: 'area', key, hint: host.dataset.hint ?? '' };
+        case 'choice': {
+            let options: unknown;
+            try { options = JSON.parse(host.dataset.options ?? '[]'); } catch { return null; }
+            return Array.isArray(options) && options.every((o) => typeof o === 'string') ? { kind: 'choice', key, options } : null;
+        }
+    }
+    return null;
+}
+
+/**
+ * Ответы статьи и их сохранение: само — после паузы в наборе, при уходе с поля, при размонтировании («Готов»
+ * на разминке) и уходе со страницы. Ответ с сервера не затирает набранное: пришедшие позже пропсы (обновление
+ * страницы) добавляют только ключи, которых здесь ещё нет. Ошибка — у поля, текст остаётся.
+ */
+export function useAnswers(unitId: number, initial: Answers) {
+    const [values, setValues] = useState<Answers>(initial);
+    const [errors, setErrors] = useState<Record<string, string>>({});
+    const now = useRef<Answers>({ ...initial });
+    const saved = useRef<Answers>({ ...initial });
+    const timers = useRef(new Map<string, number>());
+    const busy = useRef(new Set<string>());
+    const self = useRef(0);
+    if (!self.current) self.current = ++instances;
+
+    // Обновление страницы с сервера: новых ключей добавить, набранного не трогать.
+    useEffect(() => {
+        const fresh = Object.entries(initial).filter(([k]) => !(k in now.current));
+        if (!fresh.length) return;
+        for (const [k, v] of fresh) {
+            now.current[k] = v;
+            saved.current[k] = v;
+        }
+        setValues({ ...now.current });
+    }, [initial]);
+
+    const send = useCallback((key: string) => {
+        const t = timers.current.get(key);
+        if (t) clearTimeout(t);
+        timers.current.delete(key);
+        const value = now.current[key] ?? '';
+        if (busy.current.has(key) || value === (saved.current[key] ?? '')) return;
+        busy.current.add(key);
+        saveArticleAnswer(unitId, key, value).then(
+            (res) => res.ok ? null : res.error,
+            (e: unknown) => (e instanceof Error ? e.message : 'Не сохранилось'),
+        ).then((error) => {
+            busy.current.delete(key);
+            if (!error) saved.current[key] = value;
+            setErrors((m) => {
+                if (!error && !(key in m)) return m;
+                const next = { ...m };
+                if (error) next[key] = error;
+                else delete next[key];
+                return next;
+            });
+            // Пока сохранялось, набрали ещё — сохранить и это; после ошибки — ждать следующей правки.
+            if (!error && (now.current[key] ?? '') !== value) send(key);
+        });
+    }, [unitId]);
+
+    const flushAll = useCallback(() => {
+        for (const key of Object.keys(now.current)) send(key);
+    }, [send]);
+
+    const change = useCallback((key: string, value: string, at: 'pause' | 'now') => {
+        now.current[key] = value;
+        setValues((v) => ({ ...v, [key]: value }));
+        window.dispatchEvent(new CustomEvent<Sync>(SYNC, { detail: { unitId, key, value, from: self.current } }));
+        const t = timers.current.get(key);
+        if (t) clearTimeout(t);
+        if (at === 'now') send(key);
+        else timers.current.set(key, window.setTimeout(() => send(key), SAVE_AFTER_MS));
+    }, [unitId, send]);
+
+    // Та же статья в другом месте страницы набрала ответ — показать; сохраняет она.
+    useEffect(() => {
+        const on = (e: Event) => {
+            const d = (e as CustomEvent<Sync>).detail;
+            if (d.unitId !== unitId || d.from === self.current) return;
+            now.current[d.key] = d.value;
+            saved.current[d.key] = d.value;
+            setValues((v) => ({ ...v, [d.key]: d.value }));
+        };
+        window.addEventListener(SYNC, on);
+        return () => window.removeEventListener(SYNC, on);
+    }, [unitId]);
+
+    // Уход со страницы и размонтирование — сохранить всё несохранённое.
+    useEffect(() => {
+        window.addEventListener('pagehide', flushAll);
+        return () => {
+            window.removeEventListener('pagehide', flushAll);
+            flushAll();
+        };
+    }, [flushAll]);
+
+    return { values, errors, change, send };
+}
+
+type FieldProps = { spec: FieldSpec; value: string; error: string | undefined; change: (v: string, at: 'pause' | 'now') => void; leave: () => void };
+
+/** Ошибка сохранения у поля: коротко, полный текст — в подсказке. */
+function Failed({ error }: { error: string | undefined }) {
+    return error ? <span className="answer__error" role="alert" title={error}>Не сохранилось</span> : null;
+}
+
+/** Многострочное поле: высота растёт с текстом. */
+function Area({ spec, value, error, change, leave }: FieldProps & { spec: { kind: 'area' } }) {
+    const ref = useRef<HTMLTextAreaElement>(null);
+    useLayoutEffect(() => {
+        const el = ref.current;
+        if (!el) return;
+        el.style.height = 'auto';
+        el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
+    }, [value]);
+    return (
+        <>
+            <textarea ref={ref} className="input answer__area" rows={3} value={value} placeholder={spec.hint || undefined}
+                aria-label={spec.hint || 'Ответ'} onChange={(e) => change(e.target.value, 'pause')} onBlur={leave} />
+            <Failed error={error} />
+        </>
+    );
+}
+
+export function AnswerField(props: FieldProps) {
+    const { spec, value, error, change, leave } = props;
+    if (spec.kind === 'area') return <Area {...props} spec={spec} />;
+    if (spec.kind === 'choice') {
+        return (
+            <>
+                <span className="choice answer__choice" role="radiogroup" aria-label="Вариант">
+                    {spec.options.map((o) => (
+                        // Выбранный ещё раз — выбор снимается.
+                        <button key={o} type="button" role="radio" aria-checked={value === o}
+                            className={`choice__opt choice__opt--speak${value === o ? ' choice__opt--on' : ''}`}
+                            onClick={() => change(value === o ? '' : o, 'now')}>
+                            {o}
+                        </button>
+                    ))}
+                </span>
+                <Failed error={error} />
+            </>
+        );
+    }
+    return (
+        <>
+            {/* size — ширина по тексту, где нет field-sizing: content. */}
+            <input type="text" className="input answer__line" value={value} size={Math.max(6, value.length + 1)}
+                aria-label="Ответ" autoComplete="off" spellCheck={false}
+                onChange={(e) => change(e.target.value, 'pause')} onBlur={leave}
+                // Enter в поле ничего не завершает: ни разминку, ни форму.
+                onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }} />
+            <Failed error={error} />
+        </>
+    );
+}
