@@ -9,6 +9,9 @@
 }
 .article > * + h2, .article > * + h3 { margin-top: var(--s-3); }
 .article ul, .article ol { padding-left: var(--s-4); }
+/* Номер списка стоит в отступе слева: --s-4 мало для «10.», а строка каталога режет вылезшее (overflow:
+   hidden) — у нумерованного отступ шире, номера до 99 видны целиком. */
+.article ol { padding-left: var(--s-5); }
 /* Курсив запрещён (design.md) — выделение весом. */
 .article em { font-style: normal; font-weight: 550; }
 /* Без этого **…** — браузерные 700, а веса выше 650 в системе нет. */
@@ -105,12 +108,16 @@
 /* Варианты лежат на фоне строки, а он меняется (раскрытая строка — --paper-deep): своя подложка, как у поля. */
 .answer__choice { background: var(--paper); vertical-align: baseline; }
 .answer__choice .choice__opt { font-size: var(--t-sm); padding-block: 0; }
-.answer--area { display: flex; flex-direction: column; align-items: stretch; gap: var(--s-1); }
-.answer--area:empty { min-height: calc(3 * 1.5em + 2 * var(--s-1)); border: var(--line); border-radius: var(--radius); background: var(--paper); }
+.answer--area, .answer--wide { display: flex; flex-direction: column; align-items: stretch; gap: var(--s-1); }
+.answer--area:empty, .answer--wide:empty { min-height: calc(3 * 1.5em + 2 * var(--s-1)); border: var(--line); border-radius: var(--radius); background: var(--paper); }
+.answer--wide:empty { min-height: calc(1.5em + 2 * var(--s-1)); }
 /* Высоту по тексту ставит Article (ArticleAnswers.tsx): прокрутки внутри нет. */
 .answer__area { width: 100%; line-height: 1.5; resize: none; overflow: hidden; }
 .answer__area::placeholder { color: var(--ink-soft); }
 .answer__error { font-size: var(--t-xs); color: var(--warn); }
+/* Под многострочным: ошибка слева, счётчик справа — тихо, без лимитов. */
+.answer__foot { display: flex; gap: var(--s-3); font-size: var(--t-xs); }
+.answer__count { margin-left: auto; color: var(--ink-soft); }
 
 /* Ответы, полей которых в статье больше нет: текстом в конце, подпись капителью, ключ — данные. */
 .article__orphans { padding-top: var(--s-2); border-top: var(--line); }

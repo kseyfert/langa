@@ -96,6 +96,8 @@
 .guide > :first-child { margin-top: 0; }
 .guide p, .guide ul, .guide ol { margin: 0; }
 .guide ul, .guide ol { padding-left: var(--s-4); }
+/* Номер в отступе: --s-4 мало для «10.» (строка режет вылезшее) — как у статьи (Article.css). */
+.guide ol { padding-left: var(--s-5); }
 /* В guide звёздочками помечена неправильная фраза («*I will meet* → I'm meeting»):
    это ошибка, а не акцент — цвет брака вместо курсива. */
 .guide em { font-style: normal; color: var(--warn); }

@@ -142,3 +142,24 @@ test('[[…]] в коде — текст; ключ повторился или �
     // Ключи — на одну статью: в следующей тот же ключ снова поле.
     assert.deepEqual(fields(renderArticle('[[ex1-3]]')), [{ key: 'ex1-3', kind: 'line' }]);
 });
+
+test('«line ключ» — ответ в одну строку во всю ширину; в пункте списка тоже', () => {
+    const html = renderArticle([
+        '```line main-idea',
+        'Одним предложением',
+        '```',
+        '',
+        '1. What did she say?',
+        '',
+        '   ```line ex4-1',
+        '   ```',
+        '2. Next',
+    ].join('\n'));
+    assert.deepEqual(fields(html), [
+        { key: 'main-idea', kind: 'wide', hint: 'Одним предложением' },
+        { key: 'ex4-1', kind: 'wide' },
+    ]);
+    assert.match(html, /<li><p>What did she say\?<\/p>\n<div class="answer answer--wide" data-answer="ex4-1"/);
+    // Другой язык блока и ключ не того вида — обычный код.
+    assert.deepEqual(fields(renderArticle('```lines x\n```\n\n```line ключ\n```')), []);
+});

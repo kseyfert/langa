@@ -116,8 +116,8 @@ export type Answers = Record<string, string>;
 export const ANSWER_KEY = /^[A-Za-z0-9-]+$/;
 /** [[ключ]] или [[ключ: a / an / the]] в тексте строки. */
 const INLINE_FIELD = /^\[\[([A-Za-z0-9-]+)(?:\s*:\s*([^\]\n]+?))?\s*\]\]/;
-/** Язык блока кода многострочного поля: «input ключ». */
-const AREA_LANG = /^input\s+([A-Za-z0-9-]+)\s*$/;
+/** Язык блока кода поля во всю ширину: «input ключ» — многострочное, «line ключ» — ответ в одну строку. */
+const BLOCK_LANG = /^(input|line)\s+([A-Za-z0-9-]+)\s*$/;
 
 type FieldToken = { type: 'answerField'; raw: string; key: string; options: string[] | null };
 
@@ -125,12 +125,13 @@ type FieldToken = { type: 'answerField'; raw: string; key: string; options: stri
  * Места полей ответов: сами поля ставит Article.tsx (на сервере — пустая рамка того же размера). Ключ
  * встречается второй раз — разметка остаётся текстом: два поля с одним ответом путали бы.
  */
-function fieldHtml(seen: Set<string>, raw: string, key: string, kind: 'line' | 'choice' | 'area', extra: Record<string, string> = {}): string {
+function fieldHtml(seen: Set<string>, raw: string, key: string, kind: 'line' | 'choice' | 'area' | 'wide', extra: Record<string, string> = {}): string {
     if (seen.has(key)) return escape(raw);
     seen.add(key);
     const data = Object.entries(extra).map(([k, v]) => ` data-${k}="${escape(v)}"`).join('');
-    const tag = kind === 'area' ? 'div' : 'span';
-    return `<${tag} class="answer answer--${kind}" data-answer="${key}" data-kind="${kind}"${data}></${tag}>${kind === 'area' ? '\n' : ''}`;
+    const block = kind === 'area' || kind === 'wide';
+    const tag = block ? 'div' : 'span';
+    return `<${tag} class="answer answer--${kind}" data-answer="${key}" data-kind="${kind}"${data}></${tag}>${block ? '\n' : ''}`;
 }
 
 /** Ключи уже поставленных полей — на один вызов renderArticle (marked синхронный). */
@@ -156,11 +157,15 @@ const marked = new Marked({
         },
     }],
     renderer: {
-        // Блок кода «input ключ» — многострочное поле; текст блока — подсказка в пустом поле.
+        // Блок кода «input ключ» — многострочное поле, «line ключ» — ответ в одну строку во всю ширину;
+        // текст блока — подсказка в пустом поле.
         code({ lang, text, raw }: Tokens.Code) {
-            const m = AREA_LANG.exec(lang ?? '');
+            const m = BLOCK_LANG.exec(lang ?? '');
             if (!m) return false;
-            return seen.has(m[1]) ? `<pre><code>${escape(raw)}</code></pre>\n` : fieldHtml(seen, raw, m[1], 'area', text.trim() ? { hint: text.trim() } : {});
+            const [, kind, key] = m;
+            return seen.has(key)
+                ? `<pre><code>${escape(raw)}</code></pre>\n`
+                : fieldHtml(seen, raw, key, kind === 'line' ? 'wide' : 'area', text.trim() ? { hint: text.trim() } : {});
         },
         // Абзац из ссылок YouGlish — один виджет со списком слов. Иначе ссылка одна в своём абзаце
         // (голый URL или [подпись](URL)) с адресом из EMBED_HOSTS — встроенный элемент.

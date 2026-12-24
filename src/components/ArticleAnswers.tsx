@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { saveArticleAnswer } from '@/app/actions';
 import type { Answers } from '@/server/catalog/article';
+import { countLabel } from './wordCount';
 
 // Поля ответов в статье юнита (catalog-spec.md, «Поля ответов»; вид — design.md, «Статья юнита»). Места полей
 // ставит renderArticle, поля — Article.tsx порталами. Ответы не проверяются и никуда не идут: только сохраняются.
@@ -18,7 +19,8 @@ let instances = 0;
 export type FieldSpec =
     | { kind: 'line'; key: string }
     | { kind: 'choice'; key: string; options: string[] }
-    | { kind: 'area'; key: string; hint: string };
+    | { kind: 'area'; key: string; hint: string }
+    | { kind: 'wide'; key: string; hint: string };
 
 /** Поле из места, которое поставил renderArticle; не того вида — null. */
 export function fieldOf(host: HTMLElement): FieldSpec | null {
@@ -26,7 +28,8 @@ export function fieldOf(host: HTMLElement): FieldSpec | null {
     if (!key) return null;
     switch (host.dataset.kind) {
         case 'line': return { kind: 'line', key };
-        case 'area': return { kind: 'area', key, hint: host.dataset.hint ?? '' };
+        case 'area':
+        case 'wide': return { kind: host.dataset.kind, key, hint: host.dataset.hint ?? '' };
         case 'choice': {
             let options: unknown;
             try { options = JSON.parse(host.dataset.options ?? '[]'); } catch { return null; }
@@ -133,19 +136,52 @@ function Failed({ error }: { error: string | undefined }) {
     return error ? <span className="answer__error" role="alert" title={error}>Не сохранилось</span> : null;
 }
 
-/** Многострочное поле: высота растёт с текстом. */
-function Area({ spec, value, error, change, leave }: FieldProps & { spec: { kind: 'area' } }) {
+/** Высота поля по тексту — при наборе и при смене ширины (перенос строк другой). */
+function useGrow(value: string) {
     const ref = useRef<HTMLTextAreaElement>(null);
     useLayoutEffect(() => {
         const el = ref.current;
         if (!el) return;
-        el.style.height = 'auto';
-        el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
+        const fit = () => {
+            el.style.height = 'auto';
+            el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
+        };
+        fit();
+        window.addEventListener('resize', fit);
+        return () => window.removeEventListener('resize', fit);
     }, [value]);
+    return ref;
+}
+
+/** Многострочное поле («input ключ»): заметки и эссе; высота растёт с текстом, под полем справа — счётчик. */
+function Area({ spec, value, error, change, leave }: FieldProps & { spec: { kind: 'area' } }) {
+    const ref = useGrow(value);
+    const count = countLabel(value);
     return (
         <>
             <textarea ref={ref} className="input answer__area" rows={3} value={value} placeholder={spec.hint || undefined}
                 aria-label={spec.hint || 'Ответ'} onChange={(e) => change(e.target.value, 'pause')} onBlur={leave} />
+            {(error || count) && (
+                <span className="answer__foot">
+                    <Failed error={error} />
+                    {count && <span className="answer__count mono">{count}</span>}
+                </span>
+            )}
+        </>
+    );
+}
+
+/**
+ * Ответ в одно предложение («line ключ») во всю ширину: высота в строку, длинный переносится, и поле растёт —
+ * текст не прячется за край. Переносов в ответе нет: Enter ничего не делает, вставленные — пробелы.
+ */
+function Wide({ spec, value, error, change, leave }: FieldProps & { spec: { kind: 'wide' } }) {
+    const ref = useGrow(value);
+    return (
+        <>
+            <textarea ref={ref} className="input answer__area answer__wide" rows={1} value={value} placeholder={spec.hint || undefined}
+                aria-label={spec.hint || 'Ответ'} onChange={(e) => change(e.target.value.replace(/\r\n?|\n/g, ' '), 'pause')} onBlur={leave}
+                onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }} />
             <Failed error={error} />
         </>
     );
@@ -154,6 +190,7 @@ function Area({ spec, value, error, change, leave }: FieldProps & { spec: { kind
 export function AnswerField(props: FieldProps) {
     const { spec, value, error, change, leave } = props;
     if (spec.kind === 'area') return <Area {...props} spec={spec} />;
+    if (spec.kind === 'wide') return <Wide {...props} spec={spec} />;
     if (spec.kind === 'choice') {
         return (
             <>
