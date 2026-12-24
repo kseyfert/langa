@@ -136,7 +136,7 @@ export function UnitRow({ id: unitId, number, title, summaryRu, articleHtml, ans
                     </span>
                 </span>}
                 {/* Экспорт статьи в PDF — только у юнита со статьёй; строку не раскрывает. */}
-                {articleHtml && <PdfExport unitId={unitId} title={title} />}
+                {articleHtml && open && <PdfExport unitId={unitId} title={title} />}
             </span>
             {summaryRu && <span className="catalog__summary hint muted" onClick={toggle}>{summaryRu}</span>}
             {/* Рейтинг неначатого юнита (решал из каталога или когда-то начинал) — бледно
