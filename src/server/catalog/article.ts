@@ -1,4 +1,4 @@
-import { Marked, type Token, type Tokens } from 'marked';
+import { Marked, type Token, type Tokens, type TokensList } from 'marked';
 
 /**
  * Хосты, с которых ссылка в статье становится встроенным элементом (catalog-spec.md, «Статья юнита»).
@@ -119,23 +119,56 @@ const INLINE_FIELD = /^\[\[([A-Za-z0-9-]+)(?:\s*:\s*([^\]\n]+?))?\s*\]\]/;
 /** Язык блока кода поля во всю ширину: «input ключ» — многострочное, «line ключ» — ответ в одну строку. */
 const BLOCK_LANG = /^(input|line)\s+([A-Za-z0-9-]+)\s*$/;
 
-type FieldToken = { type: 'answerField'; raw: string; key: string; options: string[] | null };
+/** [[…]] в тексте после разбора. dup — ключ уже был в статье: разметка остаётся текстом. */
+export type FieldToken = { type: 'answerField'; raw: string; key: string; options: string[] | null; dup?: boolean };
 
-/**
- * Места полей ответов: сами поля ставит Article.tsx (на сервере — пустая рамка того же размера). Ключ
- * встречается второй раз — разметка остаётся текстом: два поля с одним ответом путали бы.
- */
-function fieldHtml(seen: Set<string>, raw: string, key: string, kind: 'line' | 'choice' | 'area' | 'wide', extra: Record<string, string> = {}): string {
-    if (seen.has(key)) return escape(raw);
-    seen.add(key);
-    const data = Object.entries(extra).map(([k, v]) => ` data-${k}="${escape(v)}"`).join('');
-    const block = kind === 'area' || kind === 'wide';
-    const tag = block ? 'div' : 'span';
-    return `<${tag} class="answer answer--${kind}" data-answer="${key}" data-kind="${kind}"${data}></${tag}>${block ? '\n' : ''}`;
+/** Поле ответа — общее для HTML (renderArticle) и PDF (pdf.ts). */
+export type Field =
+    | { kind: 'line'; key: string }
+    | { kind: 'choice'; key: string; options: string[] }
+    | { kind: 'area' | 'wide'; key: string; hint: string };
+
+/** Поле из блока кода «input ключ» / «line ключ»; другой блок — null. */
+export function blockField(t: Tokens.Code): Field | null {
+    const m = BLOCK_LANG.exec(t.lang ?? '');
+    if (!m) return null;
+    return { kind: m[1] === 'line' ? 'wide' : 'area', key: m[2], hint: t.text.trim() };
 }
 
-/** Ключи уже поставленных полей — на один вызов renderArticle (marked синхронный). */
-let seen = new Set<string>();
+/** Поле из [[…]]. */
+export function inlineField(t: FieldToken): Field {
+    return t.options ? { kind: 'choice', key: t.key, options: t.options } : { kind: 'line', key: t.key };
+}
+
+/** Абзац — встроенный элемент: список слов YouGlish или видео / звук с подписью; обычный абзац — null. */
+export type ParagraphEmbed =
+    | { kind: 'youglish'; items: YouglishItem[] }
+    | { kind: 'embed'; embed: Exclude<Embed, { kind: 'youglish' }>; caption: string | null };
+
+/**
+ * Абзац из ссылок YouGlish — один виджет со списком слов. Иначе ссылка одна в своём абзаце (голый URL или
+ * [подпись](URL)) с адресом из EMBED_HOSTS — встроенный элемент; подпись — текст ссылки, у голого URL её нет.
+ */
+export function paragraphEmbed(tokens: Token[]): ParagraphEmbed | null {
+    const items = youglishList(tokens);
+    if (items) return { kind: 'youglish', items };
+    const solo = tokens.filter((t) => !(t.type === 'text' && !t.raw.trim()));
+    if (solo.length !== 1 || solo[0].type !== 'link') return null;
+    const link = solo[0] as Tokens.Link;
+    const embed = embedFor(link.href);
+    if (!embed || embed.kind === 'youglish') return null;
+    return { kind: 'embed', embed, caption: link.text && link.text !== link.href ? link.text : null };
+}
+
+/** Место поля: само поле ставит Article.tsx (на сервере — пустая рамка того же размера). */
+function fieldHtml(f: Field): string {
+    const extra: Record<string, string> = f.kind === 'choice' ? { options: JSON.stringify(f.options) }
+        : (f.kind === 'area' || f.kind === 'wide') && f.hint ? { hint: f.hint } : {};
+    const data = Object.entries(extra).map(([k, v]) => ` data-${k}="${escape(v)}"`).join('');
+    const block = f.kind === 'area' || f.kind === 'wide';
+    const tag = block ? 'div' : 'span';
+    return `<${tag} class="answer answer--${f.kind}" data-answer="${f.key}" data-kind="${f.kind}"${data}></${tag}>${block ? '\n' : ''}`;
+}
 
 const marked = new Marked({
     extensions: [{
@@ -151,33 +184,22 @@ const marked = new Marked({
         },
         renderer(t) {
             const f = t as unknown as FieldToken;
-            return f.options
-                ? fieldHtml(seen, f.raw, f.key, 'choice', { options: JSON.stringify(f.options) })
-                : fieldHtml(seen, f.raw, f.key, 'line');
+            return f.dup ? escape(f.raw) : fieldHtml(inlineField(f));
         },
     }],
     renderer: {
         // Блок кода «input ключ» — многострочное поле, «line ключ» — ответ в одну строку во всю ширину;
         // текст блока — подсказка в пустом поле.
-        code({ lang, text, raw }: Tokens.Code) {
-            const m = BLOCK_LANG.exec(lang ?? '');
-            if (!m) return false;
-            const [, kind, key] = m;
-            return seen.has(key)
-                ? `<pre><code>${escape(raw)}</code></pre>\n`
-                : fieldHtml(seen, raw, key, kind === 'line' ? 'wide' : 'area', text.trim() ? { hint: text.trim() } : {});
+        code(t: Tokens.Code & { dup?: boolean }) {
+            const f = blockField(t);
+            if (!f) return false;
+            return t.dup ? `<pre><code>${escape(t.raw)}</code></pre>\n` : fieldHtml(f);
         },
-        // Абзац из ссылок YouGlish — один виджет со списком слов. Иначе ссылка одна в своём абзаце
-        // (голый URL или [подпись](URL)) с адресом из EMBED_HOSTS — встроенный элемент.
+        // Встроенный элемент вместо абзаца (paragraphEmbed): виджет YouGlish, видео или звук.
         paragraph({ tokens }: Tokens.Paragraph) {
-            const words = youglishList(tokens);
-            if (words) return youglishHtml(words);
-            const solo = tokens.filter((t) => !(t.type === 'text' && !t.raw.trim()));
-            if (solo.length !== 1 || solo[0].type !== 'link') return false;
-            const link = solo[0] as Tokens.Link;
-            const embed = embedFor(link.href);
-            if (!embed || embed.kind === 'youglish') return false;
-            return embedHtml(embed, link.text && link.text !== link.href ? link.text : null);
+            const e = paragraphEmbed(tokens);
+            if (!e) return false;
+            return e.kind === 'youglish' ? youglishHtml(e.items) : embedHtml(e.embed, e.caption);
         },
         // Сырой HTML в статье не исполняется — показывается текстом.
         html({ text }: Tokens.HTML | Tokens.Tag) {
@@ -190,8 +212,24 @@ const marked = new Marked({
     },
 });
 
+/**
+ * Разбор статьи — один на HTML (renderArticle) и PDF (pdf.ts): токены marked с полями ответов. Ключ, который
+ * в статье уже был, помечается dup — разметка остаётся текстом: два поля с одним ответом путали бы.
+ */
+export function articleTokens(md: string): TokensList {
+    const tokens = marked.lexer(md);
+    const seen = new Set<string>();
+    marked.walkTokens(tokens, (t) => {
+        const key = t.type === 'answerField' ? (t as unknown as FieldToken).key
+            : t.type === 'code' ? blockField(t as Tokens.Code)?.key : undefined;
+        if (key === undefined) return;
+        if (seen.has(key)) (t as { dup?: boolean }).dup = true;
+        else seen.add(key);
+    });
+    return tokens;
+}
+
 /** Статья юнита (markdown) → HTML для Article.tsx. Чистая функция: рендерится на сервере. */
 export function renderArticle(md: string): string {
-    seen = new Set();
-    return marked.parse(md, { async: false });
+    return marked.parser(articleTokens(md));
 }

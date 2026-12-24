@@ -16,6 +16,19 @@ type Sync = { unitId: number; key: string; value: string; from: number };
 
 let instances = 0;
 
+/** Дождаться сохранения ответов статьи юнита: true — всё сохранено. Регистрирует каждая статья на странице. */
+type Settle = () => Promise<boolean>;
+const settlers = new Map<number, Set<Settle>>();
+
+/**
+ * Сохранить набранное во всех статьях юнита на странице и дождаться ответа сервера (экспорт в PDF берёт
+ * ответы из базы). false — что-то не сохранилось: ошибка видна у поля.
+ */
+export async function settleAnswers(unitId: number): Promise<boolean> {
+    const all = [...(settlers.get(unitId) ?? [])];
+    return (await Promise.all(all.map((s) => s()))).every(Boolean);
+}
+
 export type FieldSpec =
     | { kind: 'line'; key: string }
     | { kind: 'choice'; key: string; options: string[] }
@@ -50,7 +63,10 @@ export function useAnswers(unitId: number, initial: Answers) {
     const now = useRef<Answers>({ ...initial });
     const saved = useRef<Answers>({ ...initial });
     const timers = useRef(new Map<string, number>());
-    const busy = useRef(new Set<string>());
+    /** Сохранения в пути: ключ → обещание (true — сохранилось). */
+    const busy = useRef(new Map<string, Promise<boolean>>());
+    /** Ключи, чьё последнее сохранение не прошло (для settleAnswers; на экране — errors). */
+    const errorsNow = useRef(new Set<string>());
     const self = useRef(0);
     if (!self.current) self.current = ++instances;
 
@@ -65,19 +81,22 @@ export function useAnswers(unitId: number, initial: Answers) {
         setValues({ ...now.current });
     }, [initial]);
 
-    const send = useCallback((key: string) => {
+    const send = useCallback((key: string): Promise<boolean> => {
         const t = timers.current.get(key);
         if (t) clearTimeout(t);
         timers.current.delete(key);
         const value = now.current[key] ?? '';
-        if (busy.current.has(key) || value === (saved.current[key] ?? '')) return;
-        busy.current.add(key);
-        saveArticleAnswer(unitId, key, value).then(
+        const going = busy.current.get(key);
+        if (going) return going;
+        if (value === (saved.current[key] ?? '')) return Promise.resolve(!errorsNow.current.has(key));
+        const p: Promise<boolean> = saveArticleAnswer(unitId, key, value).then(
             (res) => res.ok ? null : res.error,
             (e: unknown) => (e instanceof Error ? e.message : 'Не сохранилось'),
         ).then((error) => {
             busy.current.delete(key);
             if (!error) saved.current[key] = value;
+            if (error) errorsNow.current.add(key);
+            else errorsNow.current.delete(key);
             setErrors((m) => {
                 if (!error && !(key in m)) return m;
                 const next = { ...m };
@@ -86,13 +105,28 @@ export function useAnswers(unitId: number, initial: Answers) {
                 return next;
             });
             // Пока сохранялось, набрали ещё — сохранить и это; после ошибки — ждать следующей правки.
-            if (!error && (now.current[key] ?? '') !== value) send(key);
+            if (!error && (now.current[key] ?? '') !== value) return send(key);
+            return !error;
         });
+        busy.current.set(key, p);
+        return p;
     }, [unitId]);
 
-    const flushAll = useCallback(() => {
-        for (const key of Object.keys(now.current)) send(key);
+    const flushAll = useCallback(async () => {
+        const all = await Promise.all(Object.keys(now.current).map((key) => send(key)));
+        return all.every(Boolean);
     }, [send]);
+
+    // Экспорт в PDF ждёт сохранения (settleAnswers).
+    useEffect(() => {
+        const set = settlers.get(unitId) ?? new Set<Settle>();
+        settlers.set(unitId, set);
+        set.add(flushAll);
+        return () => {
+            set.delete(flushAll);
+            if (!set.size) settlers.delete(unitId);
+        };
+    }, [unitId, flushAll]);
 
     const change = useCallback((key: string, value: string, at: 'pause' | 'now') => {
         now.current[key] = value;
@@ -119,10 +153,11 @@ export function useAnswers(unitId: number, initial: Answers) {
 
     // Уход со страницы и размонтирование — сохранить всё несохранённое.
     useEffect(() => {
-        window.addEventListener('pagehide', flushAll);
+        const leave = () => { void flushAll(); };
+        window.addEventListener('pagehide', leave);
         return () => {
-            window.removeEventListener('pagehide', flushAll);
-            flushAll();
+            window.removeEventListener('pagehide', leave);
+            leave();
         };
     }, [flushAll]);
 

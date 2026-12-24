@@ -3,7 +3,8 @@
 import { refresh } from 'next/cache';
 import * as catalog from '@/server/catalog';
 import * as answers from '@/server/catalog/answers';
-import { renderArticle } from '@/server/catalog/article';
+import { articleTokens, renderArticle } from '@/server/catalog/article';
+import { articleParts, defaultSelection, outlineOf, type OutlineNode } from '@/server/catalog/parts';
 import { workspaceContent } from '@/server/content';
 import type { Exercise } from '@/server/exercises/types';
 import * as learner from '@/server/learner';
@@ -67,6 +68,20 @@ export async function saveArticleAnswer(unitId: number, key: string, value: stri
         return { ok: true };
     } catch (e) {
         return fail(e, 'Не сохранилось');
+    }
+}
+
+/**
+ * Части статьи юнита для экспорта в PDF (catalog-spec.md, «Экспорт в PDF»): дерево ## → ### и выбор по
+ * умолчанию — части с полями ответов, полей нет — вся статья. Строится из статьи при каждом вызове.
+ */
+export async function articleOutline(unitId: number): Promise<Result<{ parts: OutlineNode[]; selected: string[] }>> {
+    try {
+        const unit = await catalog.getUnit(unitId);
+        const parts = articleParts(articleTokens(unit.article));
+        return { ok: true, parts: outlineOf(parts), selected: defaultSelection(parts) };
+    } catch (e) {
+        return fail(e, 'Не получилось прочитать статью');
     }
 }
 

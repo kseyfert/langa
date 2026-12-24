@@ -11,6 +11,7 @@ import type { Answers } from '@/server/catalog/article';
 import type { UnitRating } from '@/server/learner';
 import type { ExerciseView } from '@/server/tasks';
 import { setUnitStarted, startExercise } from '@/app/actions';
+import { PdfExport } from './PdfExport';
 
 // Выбор типа задания — временно, на время тестов. Свой у каждого юнита,
 // запоминается в браузере.
@@ -134,6 +135,8 @@ export function UnitRow({ id: unitId, number, title, summaryRu, articleHtml, ans
                         </select>
                     </span>
                 </span>}
+                {/* Экспорт статьи в PDF — только у юнита со статьёй; строку не раскрывает. */}
+                {articleHtml && <PdfExport unitId={unitId} title={title} />}
             </span>
             {summaryRu && <span className="catalog__summary hint muted" onClick={toggle}>{summaryRu}</span>}
             {/* Рейтинг неначатого юнита (решал из каталога или когда-то начинал) — бледно

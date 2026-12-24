@@ -1,0 +1,23 @@
+/* Экспорт статьи в PDF (design.md, «Статья юнита»): значок в строке заголовка юнита и окно над страницей. */
+.pdf { position: relative; display: inline-flex; vertical-align: middle; margin-left: var(--s-1); }
+/* В покое — полупрозрачный: строка юнита про название, а не про кнопки. */
+.pdf__open { opacity: 0.5; transition: opacity 120ms, background 120ms, color 120ms; }
+.pdf__open:hover, .pdf__open:focus-visible, .pdf__open[aria-expanded='true'] { opacity: 1; }
+/* Окно — как выпадающее меню (design.md, «Пользователь и аватар»): единственная тень — у того, что парит. */
+.pdf__panel {
+    position: absolute; top: calc(100% + var(--s-1)); left: 0; z-index: 5;
+    display: flex; flex-direction: column; gap: var(--s-3);
+    width: max-content; min-width: 320px; max-width: min(440px, 85vw); max-height: 60vh; overflow-y: auto;
+    padding: var(--s-3); font-size: var(--t-sm); font-weight: 400; text-align: left;
+    background: var(--paper-lift); border: var(--line); border-radius: var(--radius);
+    box-shadow: 0 6px 20px rgb(0 0 0 / 12%);
+}
+.pdf__tree, .pdf__tree ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-1); }
+.pdf__tree ul { padding: var(--s-1) 0 0 var(--s-5); }
+.pdf__check { display: flex; align-items: baseline; gap: var(--s-2); cursor: pointer; }
+.pdf__check input { margin: 0; accent-color: var(--speak); flex: none; transform: translateY(1px); }
+.pdf__error { font-size: var(--t-xs); }
+.pdf__go { align-self: flex-end; display: inline-flex; align-items: center; justify-content: center; min-width: 8.5rem; }
+/* Спиннер на сливе: кольцо и четверть — цветом текста кнопки. */
+.pdf__go .spinner { border-color: color-mix(in srgb, var(--paper) 35%, transparent); border-top-color: var(--paper); }
+.pdf__wait { font-size: var(--t-sm); }
