@@ -9,21 +9,76 @@ import './SelectionTab.css';
 // продолжается вниз вкладкой с «Перевести» и «В словарик». Только для мыши. Следит за самим выделением:
 // виден, пока оно есть, и стоит у текста при прокрутке, изменении окна и сдвиге страницы.
 
-/** Где выделение не наше: поля ввода, окна виджетов, сам язычок. */
-const FOREIGN = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [data-widget], [data-sel-tab]';
+/** Где выделение не наше: окна виджетов (их поля тоже), сам язычок, редактируемые блоки. */
+const FOREIGN = '[contenteditable]:not([contenteditable="false"]), [data-widget], [data-sel-tab]';
 
 const inside = (n: Node | null) => {
     const el = n && (n.nodeType === Node.ELEMENT_NODE ? (n as Element) : n.parentElement);
     return !!el?.closest(FOREIGN);
 };
 
-/** Текст выделения, если язычок к нему нужен; иначе null. */
-function selected(): { text: string; range: Range } | null {
+type Field = HTMLInputElement | HTMLTextAreaElement;
+
+/** Поле с текстом (ответ в задании): выделение в нём — свойства поля, а не document.getSelection(). */
+function fieldOf(el: Element | null): Field | null {
+    if (el instanceof HTMLTextAreaElement) return el;
+    if (el instanceof HTMLInputElement && ['text', 'search', ''].includes(el.getAttribute('type') ?? '')) return el;
+    return null;
+}
+
+type Picked = { text: string; rects: () => DOMRect[] };
+
+/** Текст выделения, если язычок к нему нужен; иначе null. Прямоугольники — функцией: их считают каждый кадр. */
+function selected(): Picked | null {
+    const active = document.activeElement;
+    const field = fieldOf(active);
+    if (field) {
+        if (field.closest(FOREIGN) || field.selectionStart === null || field.selectionEnd === null) return null;
+        const [a, b] = [field.selectionStart, field.selectionEnd];
+        const text = tidy(field.value.slice(a, b));
+        return text ? { text, rects: () => fieldRects(field, a, b) } : null;
+    }
+    if (active?.matches('input, textarea, select')) return null;
     const sel = document.getSelection();
     if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
-    if (inside(sel.anchorNode) || inside(sel.focusNode) || document.activeElement?.matches(FOREIGN)) return null;
+    if (inside(sel.anchorNode) || inside(sel.focusNode)) return null;
     const text = tidy(sel.toString());
-    return text ? { text, range: sel.getRangeAt(0) } : null;
+    if (!text) return null;
+    const range = sel.getRangeAt(0);
+    return { text, rects: () => [...range.getClientRects()] };
+}
+
+/** Свойства, от которых зависит, где встаёт текст в поле: копия поля с ними раскладывает текст так же. */
+const MIRRORED = [
+    'boxSizing', 'width', 'height', 'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth',
+    'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'fontFamily', 'fontSize', 'fontWeight',
+    'fontStyle', 'fontStretch', 'fontVariant', 'letterSpacing', 'wordSpacing', 'textTransform', 'textIndent',
+    'textAlign', 'tabSize', 'lineHeight',
+] as const;
+
+/**
+ * Где выделенный кусок текста в поле: у поля нет прямоугольников выделения, поэтому на его место кладётся
+ * невидимая копия с тем же текстом и шрифтом, и меряется кусок в ней (с поправкой на прокрутку поля).
+ */
+function fieldRects(field: Field, a: number, b: number): DOMRect[] {
+    const box = field.getBoundingClientRect();
+    const css = getComputedStyle(field);
+    const m = document.createElement('div');
+    for (const k of MIRRORED) m.style[k] = css[k];
+    const area = field instanceof HTMLTextAreaElement;
+    Object.assign(m.style, {
+        position: 'fixed', left: `${box.left}px`, top: `${box.top}px`, visibility: 'hidden', overflow: 'hidden',
+        whiteSpace: area ? 'pre-wrap' : 'pre', overflowWrap: area ? 'break-word' : 'normal', pointerEvents: 'none',
+    });
+    // Однострочное поле ставит текст посередине по высоте: строка копии — во всю высоту содержимого.
+    if (!area) m.style.lineHeight = `${field.clientHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom)}px`;
+    const part = document.createElement('span');
+    part.textContent = field.value.slice(a, b);
+    m.append(field.value.slice(0, a), part, field.value.slice(b));
+    document.body.append(m);
+    const rects = [...part.getClientRects()].map((r) => new DOMRect(r.x - field.scrollLeft, r.y - field.scrollTop, r.width, r.height));
+    m.remove();
+    return rects;
 }
 
 type Line = { left: number; right: number; top: number; bottom: number };
@@ -50,9 +105,9 @@ function veiled(r: DOMRect, tab: HTMLElement) {
 }
 
 /** Место язычка в окне: под последней строкой у её правого края, снизу нет места — над первой. */
-function place(range: Range, tab: HTMLElement) {
+function place(all: DOMRect[], tab: HTMLElement) {
     // Ширина 1 и меньше — пустые прямоугольники на стыках блоков (тройной клик захватывает начало следующего).
-    const rects = [...range.getClientRects()].filter((r) => r.width > 1 && r.height > 0);
+    const rects = all.filter((r) => r.width > 1 && r.height > 0);
     if (!rects.length) return null;
     const w = tab.offsetWidth, h = tab.offsetHeight;
     const vw = document.documentElement.clientWidth, vh = window.innerHeight;
@@ -110,8 +165,11 @@ export function SelectionTab() {
         const tick = () => {
             const el = tab.current;
             const s = selected();
-            if (el && s) {
-                const p = place(s.range, el);
+            // Выделение пропало или стало другим без selectionchange (поле потеряло фокус, выделение в поле
+            // сменили с клавиатуры) — язычок уходит.
+            if (!s || s.text !== text) setText(null);
+            else if (el) {
+                const p = place(s.rects(), el);
                 el.style.visibility = p ? '' : 'hidden';
                 if (p) {
                     el.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px)`;

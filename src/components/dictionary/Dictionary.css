@@ -10,7 +10,7 @@
 .dict__shell { container: dict / inline-size; }
 
 @media (min-width: 1160px) {
-    .dict { top: var(--s-4); }
+    .dict { top: var(--widget-at); }
     .dict-root .dict-fab { display: none; }
 }
 @media (min-width: 1420px) {

@@ -378,7 +378,7 @@ export function SessionPlayer({ workspaceId }: { workspaceId: number }) {
     };
 
     const frame = (cls: string, children: ReactNode) => (
-        <section ref={box} aria-label="Сессия"
+        <section ref={box} aria-label="Сессия" data-widget-anchor
             className={`player ${cls}${anim ? ` player--${anim.kind === 'open' ? 'opening' : 'closing'}` : ''}`}
             style={anim ? ({ '--from': `${anim.from}px` } as CSSProperties) : undefined}
             onAnimationEnd={(e) => e.target === e.currentTarget && setAnim(null)}>

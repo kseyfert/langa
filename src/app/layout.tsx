@@ -6,6 +6,7 @@ import { recentEntries } from '@/server/dictionary';
 import { Nav } from '@/components/Nav';
 import { Translator } from '@/components/translator/Translator';
 import { SelectionTab } from '@/components/widget/SelectionTab';
+import { WidgetTop } from '@/components/widget/WidgetTop';
 import { User } from '@/components/User';
 import '@/styles/base.css';
 import '@/styles/App.css';
@@ -42,6 +43,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
                 <Dictionary recent={recent} />
                 <Translator />
                 <SelectionTab />
+                <WidgetTop />
             </body>
         </html>
     );

@@ -5,7 +5,7 @@
 .tr-root { display: contents; }
 
 @media (min-width: 1420px) {
-    .tr { top: var(--s-4); right: calc(50% + 430px + var(--s-4)); width: clamp(240px, 50% - 430px - 2 * var(--s-4), 340px); }
+    .tr { top: var(--widget-at); right: calc(50% + 430px + var(--s-4)); width: clamp(240px, 50% - 430px - 2 * var(--s-4), 340px); }
     .tr-root .tr-fab { display: none; }
 }
 @media (max-width: 1419.98px) {
@@ -44,7 +44,11 @@
 }
 .tr__btn:disabled { opacity: 0.45; cursor: default; }
 .tr__btn svg { width: 18px; height: 18px; }
-.tr__btn--clear { background: var(--paper-deep); color: var(--ink); }
+.tr__btn--clear {
+    align-self: center; background: transparent; color: var(--ink-soft);
+    transition: color 120ms;
+}
+.tr__btn--clear:hover { color: var(--ink); }
 .tr__btn--clear svg { width: 16px; height: 16px; }
 /* Спиннер на сливе: кольцо и четверть — цветом текста кнопки. */
 .tr__btn .spinner { border-color: color-mix(in srgb, var(--paper) 35%, transparent); border-top-color: var(--paper); }
