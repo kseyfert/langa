@@ -109,15 +109,24 @@
 .answer__choice { background: var(--paper); vertical-align: baseline; }
 .answer__choice .choice__opt { font-size: var(--t-sm); padding-block: 0; }
 .answer--area, .answer--wide { display: flex; flex-direction: column; align-items: stretch; gap: var(--s-1); }
-.answer--area:empty, .answer--wide:empty { min-height: calc(3 * 1.5em + 2 * var(--s-1)); border: var(--line); border-radius: var(--radius); background: var(--paper); }
+.answer--area:empty, .answer--wide:empty { min-height: calc(4 * 1.5em + 2 * var(--s-1)); border: var(--line); border-radius: var(--radius); background: var(--paper); }
 .answer--wide:empty { min-height: calc(1.5em + 2 * var(--s-1)); }
-/* Высоту по тексту ставит Article (ArticleAnswers.tsx): прокрутки внутри нет. */
-.answer__area { width: 100%; line-height: 1.5; resize: none; overflow: hidden; }
+/* Высота по тексту: field-sizing, где его нет — замер в ArticleAnswers.tsx; прокрутки внутри нет. Нижняя
+   граница — rows (3 у input, 1 у line): с field-sizing rows не действует, поэтому min-height. */
+.answer__area {
+    display: block; width: 100%; line-height: 1.5; resize: none; overflow: hidden;
+    field-sizing: content; min-height: calc(3 * 1.5em + 2 * var(--s-1) + 2px);
+}
+.answer__wide { min-height: calc(1.5em + 2 * var(--s-1) + 2px); }
+/* Счётчик в правом нижнем углу внутри поля: снизу у поля место под его строку — текст под него не заходит. */
+.answer__box { position: relative; display: block; }
+.answer__area--counted { padding-bottom: calc(var(--s-1) + 1.5em); min-height: calc(4 * 1.5em + 2 * var(--s-1) + 2px); }
+.answer__count {
+    position: absolute; right: var(--s-2); bottom: var(--s-1);
+    font-size: var(--t-xs); line-height: 1.5; color: var(--ink-soft); opacity: 0.6; pointer-events: none;
+}
 .answer__area::placeholder { color: var(--ink-soft); }
 .answer__error { font-size: var(--t-xs); color: var(--warn); }
-/* Под многострочным: ошибка слева, счётчик справа — тихо, без лимитов. */
-.answer__foot { display: flex; gap: var(--s-3); font-size: var(--t-xs); }
-.answer__count { margin-left: auto; color: var(--ink-soft); }
 
 /* Ответы, полей которых в статье больше нет: текстом в конце, подпись капителью, ключ — данные. */
 .article__orphans { padding-top: var(--s-2); border-top: var(--line); }

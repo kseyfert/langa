@@ -136,15 +136,23 @@ function Failed({ error }: { error: string | undefined }) {
     return error ? <span className="answer__error" role="alert" title={error}>Не сохранилось</span> : null;
 }
 
-/** Высота поля по тексту — при наборе и при смене ширины (перенос строк другой). */
+/** Высоту по тексту браузер держит сам (field-sizing: content в Article.css): без замеров — без дрожи. */
+const sizesItself = () => typeof CSS !== 'undefined' && CSS.supports('field-sizing', 'content');
+
+/**
+ * Высота поля по тексту там, где нет field-sizing: при наборе и при смене ширины. Высота «auto» на миг
+ * укорачивает страницу, и окно прыгает — прокрутка возвращается на место.
+ */
 function useGrow(value: string) {
     const ref = useRef<HTMLTextAreaElement>(null);
     useLayoutEffect(() => {
         const el = ref.current;
-        if (!el) return;
+        if (!el || sizesItself()) return;
         const fit = () => {
+            const y = window.scrollY;
             el.style.height = 'auto';
             el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
+            if (window.scrollY !== y) window.scrollTo({ top: y, behavior: 'instant' });
         };
         fit();
         window.addEventListener('resize', fit);
@@ -153,20 +161,21 @@ function useGrow(value: string) {
     return ref;
 }
 
-/** Многострочное поле («input ключ»): заметки и эссе; высота растёт с текстом, под полем справа — счётчик. */
+/**
+ * Многострочное поле («input ключ»): заметки и эссе; высота растёт с текстом. Счётчик «слова · символы» —
+ * в правом нижнем углу внутри поля: место под него у поля есть всегда, и ничего не сдвигается при наборе.
+ */
 function Area({ spec, value, error, change, leave }: FieldProps & { spec: { kind: 'area' } }) {
     const ref = useGrow(value);
     const count = countLabel(value);
     return (
         <>
-            <textarea ref={ref} className="input answer__area" rows={3} value={value} placeholder={spec.hint || undefined}
-                aria-label={spec.hint || 'Ответ'} onChange={(e) => change(e.target.value, 'pause')} onBlur={leave} />
-            {(error || count) && (
-                <span className="answer__foot">
-                    <Failed error={error} />
-                    {count && <span className="answer__count mono">{count}</span>}
-                </span>
-            )}
+            <span className="answer__box">
+                <textarea ref={ref} className="input answer__area answer__area--counted" rows={3} value={value} placeholder={spec.hint || undefined}
+                    aria-label={spec.hint || 'Ответ'} onChange={(e) => change(e.target.value, 'pause')} onBlur={leave} />
+                {count && <span className="answer__count mono" title={count.full} aria-label={count.full}>{count.short}</span>}
+            </span>
+            <Failed error={error} />
         </>
     );
 }

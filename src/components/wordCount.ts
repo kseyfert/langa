@@ -10,9 +10,12 @@ function plural(n: number, one: string, few: string, many: string): string {
     return m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many;
 }
 
-/** «162 слова · 934 символа»; символы — с пробелами. Пустое поле — пустая строка. */
-export function countLabel(text: string): string {
-    if (!text) return '';
+/**
+ * Счётчик в углу поля: short — два числа «162 · 934», full — словами, для подсказки и экранного чтеца.
+ * Символы — с пробелами. Пустое поле — null.
+ */
+export function countLabel(text: string): { short: string; full: string } | null {
+    if (!text) return null;
     const w = countWords(text), c = [...text].length;
-    return `${w} ${plural(w, 'слово', 'слова', 'слов')} · ${c} ${plural(c, 'символ', 'символа', 'символов')}`;
+    return { short: `${w} · ${c}`, full: `${w} ${plural(w, 'слово', 'слова', 'слов')}, ${c} ${plural(c, 'символ', 'символа', 'символов')}` };
 }
