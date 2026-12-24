@@ -12,6 +12,8 @@
 /* Снизу места нет — над первой строкой: всё зеркально. */
 .sel-tab--above { padding: var(--s-1) var(--s-1) 0; border-radius: var(--radius-md) var(--radius-md) 0 0; }
 .sel-tab--above.sel-tab--slim { border-bottom-left-radius: var(--radius-md); }
+/* Текст под слоем паузы плеера — язычок размыт тем же блюром и не нажимается: слой его не накрывает. */
+.sel-tab--veiled { filter: blur(5px); pointer-events: none; }
 .sel-tab__btn {
     width: calc(var(--s-5) + var(--s-1)); height: var(--s-5); padding: 0;
     display: flex; align-items: center; justify-content: center;

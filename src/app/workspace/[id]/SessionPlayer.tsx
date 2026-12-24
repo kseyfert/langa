@@ -481,7 +481,7 @@ export function SessionPlayer({ workspaceId }: { workspaceId: number }) {
             </div>
             {/* Крупная ▶ посередине — чтобы не целиться в маленький таймер. */}
             {paused && (
-                <div className="player__veil">
+                <div className="player__veil" data-veil>
                     <button type="button" className="player__play" onClick={togglePause} aria-label="Продолжить сессию">{PLAY}</button>
                 </div>
             )}

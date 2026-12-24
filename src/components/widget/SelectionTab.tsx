@@ -40,6 +40,15 @@ function lineOf(r: DOMRect, tab: HTMLElement): Line {
     return { left: r.left, right: r.right, top: mid - h / 2, bottom: mid + h / 2 };
 }
 
+/**
+ * Текст под слоем (пауза плеера, `data-veil`) — язычок размывается так же: сам он над страницей, и слой
+ * его не накрывает. Смотрим, что лежит сверху в середине строки.
+ */
+function veiled(r: DOMRect, tab: HTMLElement) {
+    const el = document.elementsFromPoint(r.left + r.width / 2, r.top + r.height / 2).find((e) => !tab.contains(e));
+    return !!el?.closest('[data-veil]');
+}
+
 /** Место язычка в окне: под последней строкой у её правого края, снизу нет места — над первой. */
 function place(range: Range, tab: HTMLElement) {
     // Ширина 1 и меньше — пустые прямоугольники на стыках блоков (тройной клик захватывает начало следующего).
@@ -54,7 +63,8 @@ function place(range: Range, tab: HTMLElement) {
         above = true;
     }
     const x = Math.min(Math.max(line.right - w, 0), vw - w);
-    return { x, y: above ? line.top - h : line.bottom, above, slim: line.right - line.left < w };
+    const veil = veiled(rects[rects.length - 1], tab);
+    return { x, y: above ? line.top - h : line.bottom, above, slim: line.right - line.left < w, veil };
 }
 
 export function SelectionTab() {
@@ -107,6 +117,7 @@ export function SelectionTab() {
                     el.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px)`;
                     el.classList.toggle('sel-tab--above', p.above);
                     el.classList.toggle('sel-tab--slim', p.slim);
+                    el.classList.toggle('sel-tab--veiled', p.veil);
                 }
             }
             frame = requestAnimationFrame(tick);
