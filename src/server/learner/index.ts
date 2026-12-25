@@ -6,7 +6,7 @@ import { db } from '../db/client';
 import { exerciseAttempts, exercises, units } from '../db/schema';
 import { statusOf } from '../exercises';
 import { evidenceOf } from './evidence';
-import { interval, isMastered, level, newUnit, progress, replay, update, type Config, type Evidence, type ExerciseType } from './model';
+import { dueAt, interval, isMastered, level, newUnit, progress, replay, update, type Config, type Evidence, type ExerciseType } from './model';
 import { nextExercise, type Plan } from './planner';
 
 /** Окно графика рейтинга: 4 недели, точка на день — при 80px это ~3px на день. */
@@ -20,6 +20,7 @@ export type UnitRating = {
     intervalDays: number;     // интервал текущей ступени — сколько дней тема держится
     progress: number;         // общий рейтинг, 0–100
     mastered: boolean;        // прогресс дошёл до MASTERED_PROGRESS
+    dueAt: number | null;     // следующий повтор по лестнице (мс), null — практики не было
     /** Рейтинг на конец каждого из HISTORY_DAYS дней, последний — на сейчас; null — практики ещё не было. */
     history: (number | null)[];
 };
@@ -49,6 +50,7 @@ function rate(evs: Evidence[], now: number, c: Config): UnitRating {
         intervalDays: interval(s, c),
         progress: progress(s, now, c),
         mastered: isMastered(s, now, c),
+        dueAt: dueAt(s, c),
         history,
     };
 }
