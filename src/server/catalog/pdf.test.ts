@@ -1,10 +1,12 @@
 // Экспорт статьи в PDF: деление на части, выбор по умолчанию, поля в документе, имя файла, эмодзи и шрифт.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { test } from 'node:test';
 import { articleTokens } from './article';
 import { articleParts, defaultSelection, outlineOf, selectedTokens } from './parts';
 import { inFont, renderPdf, stripEmoji } from './pdf';
-import { ANSWER_COLOR, articleDoc, pdfFileName, type Content } from './pdfDoc';
+import { ANSWER_COLOR, articleDoc, pdfFileName, PHOTO_MAX_HEIGHT, type Content } from './pdfDoc';
 
 const parts = (md: string) => articleParts(articleTokens(md));
 const tree = (md: string) => outlineOf(parts(md)).map((p) => [p.id, p.title, p.hasFields, p.children.map((c) => [c.id, c.title, c.hasFields])]);
@@ -106,4 +108,35 @@ test('эмодзи убираются, стрелки и IPA остаются; �
     for (const ch of 'Привет ʃɒəʊɜːθðŋʒæʌɪˈˌ‿↗↘→←—«»…·') assert.ok(inFont(ch), ch);
     const pdf = await renderPdf(articleDoc('Тест', articleTokens('## Часть\n\nGo [[a]] 🎉.\n'), { a: 'went' }));
     assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
+});
+
+test('PDF с фото: по ширине колонки, не выше трети страницы, не отрывается от следующего поля; пустое не печатается', async () => {
+    const name = `${'b'.repeat(64)}.jpg`;
+    const url = `data:image/jpeg;base64,${fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'photo.jpg')).toString('base64')}`;
+    const md = '## Фото\n\n```photo p1\n```\n\n```line p1-note\n```\n\n```photo p2\n```\n\nText.\n\n```photo empty\n```\n\n```photo gone\n```\n';
+    const answers = { p1: name, p2: name, 'p1-note': 'Доска', gone: `${'c'.repeat(64)}.jpg` };
+    const d = articleDoc('T', articleTokens(md), answers, { [name]: url, unused: 'data:,' });
+    const all = nodes(d.content);
+    const images = all.filter((n) => 'image' in n);
+    assert.equal(images.length, 2);
+    for (const im of images) assert.deepEqual(im.fit, [483.28, PHOTO_MAX_HEIGHT]);
+    assert.ok(PHOTO_MAX_HEIGHT > 240 && PHOTO_MAX_HEIGHT < 250);
+    // Фото и поле за ним — один неразрывный блок; за вторым фото текст — без склейки.
+    const kept = all.filter((n) => n.unbreakable && (n.stack as Content[]).some((x) => typeof x === 'object' && 'image' in (x as object)));
+    assert.equal(kept.length, 1);
+    assert.match(plain(kept[0] as Content), /Доска/);
+    // Пустое поле не печатается, пропавший файл — пометкой; в images — только напечатанное.
+    assert.match(plain(d.content), /\[фото не найдено\]/);
+    assert.deepEqual(Object.keys(d.images as object), [name]);
+    const pdf = await renderPdf(d);
+    assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
+    // Без фото images пуст, документ собирается.
+    const none = articleDoc('T', articleTokens(md), {});
+    assert.deepEqual(none.images, {});
+    assert.equal(nodes(none.content).filter((n) => 'image' in n).length, 0);
+    assert.equal((await renderPdf(none)).subarray(0, 5).toString(), '%PDF-');
+});
+
+test('часть с полем photo — часть с полями', () => {
+    assert.deepEqual(defaultSelection(parts('## A\n\ntext\n\n## B\n\n```photo x\n```\n')), ['h1']);
 });

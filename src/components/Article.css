@@ -127,8 +127,32 @@
 }
 .answer__area::placeholder { color: var(--ink-soft); }
 .answer__error { font-size: var(--t-xs); color: var(--warn); }
+/* Фото («photo ключ»): пустое — зона загрузки (пунктир, как .drop, но на --paper: фон раскрытой строки и так
+   --paper-deep); с фото — рамка обычного поля, под фото «Заменить» и «Убрать». До отрисовки — пустая зона
+   той же высоты. */
+.answer--photo { display: block; }
+/* Высота пустой зоны — как у поля: рамка, поля --s-3, кнопка (строка + --s-2 сверху и снизу + рамка); с
+   подсказкой — ещё строка и зазор. */
+.answer--photo:empty {
+    min-height: calc(2 * var(--s-3) + 2px + 2 * var(--s-2) + 2px + 1.5em);
+    border: 1px dashed var(--rule); border-radius: var(--radius); background: var(--paper);
+}
+.answer--photo[data-hint]:empty { min-height: calc(2 * var(--s-3) + 2px + 2 * var(--s-2) + 2px + 3em + var(--s-2)); }
+.answer__photo {
+    display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-2);
+    padding: var(--s-3); border: 1px dashed var(--rule); border-radius: var(--radius); background: var(--paper);
+    transition: border-color 120ms, background 120ms;
+}
+.answer__photo--over { border-color: var(--speak); background: var(--speak-bg); }
+.answer__photo--full { padding: var(--s-2); border: var(--line); }
+.answer__photo-hint { color: var(--ink-soft); }
+.answer__photo-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); font-size: var(--t-xs); }
+.answer__photo--full .answer__photo-bar { gap: 0; }
+.answer__photo-wait { display: inline-flex; align-items: center; gap: var(--s-2); }
+/* Фото по ширине статьи, но не выше окна: вертикальный снимок иначе занял бы два экрана. */
+.answer__img { display: block; max-width: 100%; max-height: 70vh; height: auto; border-radius: var(--radius); }
 
-/* Ответы, полей которых в статье больше нет: текстом в конце, подпись капителью, ключ — данные. */
+/* Ответы, полей которых в статье больше нет: текстом в конце (фото — картинкой), подпись капителью, ключ — данные. */
 .article__orphans { padding-top: var(--s-2); border-top: var(--line); }
 .article__orphans-title {
     margin: 0; font-size: var(--t-xs); font-weight: 500; text-transform: uppercase; letter-spacing: 0.06em;

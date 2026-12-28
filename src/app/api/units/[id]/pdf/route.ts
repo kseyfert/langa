@@ -1,9 +1,10 @@
 import { getUnit } from '@/server/catalog';
 import { answersOfUnit } from '@/server/catalog/answers';
-import { articleTokens } from '@/server/catalog/article';
+import { articleTokens, PHOTO_NAME } from '@/server/catalog/article';
 import { articleParts, selectedTokens } from '@/server/catalog/parts';
 import { renderPdf } from '@/server/catalog/pdf';
-import { articleDoc, pdfFileName } from '@/server/catalog/pdfDoc';
+import { articleDoc, pdfFileName, type Photos } from '@/server/catalog/pdfDoc';
+import { photoDataUrl } from '@/server/catalog/photos';
 import { body, failed, json } from '../../../dictionary/respond';
 
 // Экспорт статьи юнита в PDF (catalog-spec.md, «Экспорт в PDF»): выбранные части статьи с ответами из базы.
@@ -28,7 +29,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         if (!unit.article.trim()) return json({ error: 'У юнита нет статьи' }, 404);
         const tokens = selectedTokens(articleParts(articleTokens(unit.article)), new Set(ids as string[]));
         if (!tokens.length) return json({ error: 'Выбранных частей в статье больше нет — открой список заново' }, 409);
-        const pdf = await renderPdf(articleDoc(unit.title, tokens, await answersOfUnit(id)));
+        const answers = await answersOfUnit(id);
+        // Фото — содержимым (data: URL): pdfmake читает с диска только шрифты.
+        const photos: Photos = {};
+        for (const v of Object.values(answers)) {
+            const url = PHOTO_NAME.test(v) ? photoDataUrl(v) : null;
+            if (url) photos[v] = url;
+        }
+        const pdf = await renderPdf(articleDoc(unit.title, tokens, answers, photos));
         return new Response(new Uint8Array(pdf), {
             headers: {
                 'Content-Type': 'application/pdf',

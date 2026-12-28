@@ -116,8 +116,16 @@ export type Answers = Record<string, string>;
 export const ANSWER_KEY = /^[A-Za-z0-9-]+$/;
 /** [[ключ]] или [[ключ: a / an / the]] в тексте строки. */
 const INLINE_FIELD = /^\[\[([A-Za-z0-9-]+)(?:\s*:\s*([^\]\n]+?))?\s*\]\]/;
-/** Язык блока кода поля во всю ширину: «input ключ» — многострочное, «line ключ» — ответ в одну строку. */
-const BLOCK_LANG = /^(input|line)\s+([A-Za-z0-9-]+)\s*$/;
+/**
+ * Язык блока кода поля во всю ширину: «input ключ» — многострочное, «line ключ» — ответ в одну строку,
+ * «photo ключ» — одно фото.
+ */
+const BLOCK_LANG = /^(input|line|photo)\s+([A-Za-z0-9-]+)\s*$/;
+
+/** Ответ поля photo — имя файла в data/article-photos/: sha-256 содержимого и .jpg. */
+export const PHOTO_NAME = /^[0-9a-f]{64}\.jpg$/;
+/** Адрес фото для браузера (маршрут /api/photos/<имя>). */
+export const photoUrl = (name: string) => `/api/photos/${name}`;
 
 /** [[…]] в тексте после разбора. dup — ключ уже был в статье: разметка остаётся текстом. */
 export type FieldToken = { type: 'answerField'; raw: string; key: string; options: string[] | null; dup?: boolean };
@@ -126,13 +134,13 @@ export type FieldToken = { type: 'answerField'; raw: string; key: string; option
 export type Field =
     | { kind: 'line'; key: string }
     | { kind: 'choice'; key: string; options: string[] }
-    | { kind: 'area' | 'wide'; key: string; hint: string };
+    | { kind: 'area' | 'wide' | 'photo'; key: string; hint: string };
 
-/** Поле из блока кода «input ключ» / «line ключ»; другой блок — null. */
+/** Поле из блока кода «input ключ» / «line ключ» / «photo ключ»; другой блок — null. */
 export function blockField(t: Tokens.Code): Field | null {
     const m = BLOCK_LANG.exec(t.lang ?? '');
     if (!m) return null;
-    return { kind: m[1] === 'line' ? 'wide' : 'area', key: m[2], hint: t.text.trim() };
+    return { kind: m[1] === 'line' ? 'wide' : m[1] === 'photo' ? 'photo' : 'area', key: m[2], hint: t.text.trim() };
 }
 
 /** Поле из [[…]]. */
@@ -163,9 +171,9 @@ export function paragraphEmbed(tokens: Token[]): ParagraphEmbed | null {
 /** Место поля: само поле ставит Article.tsx (на сервере — пустая рамка того же размера). */
 function fieldHtml(f: Field): string {
     const extra: Record<string, string> = f.kind === 'choice' ? { options: JSON.stringify(f.options) }
-        : (f.kind === 'area' || f.kind === 'wide') && f.hint ? { hint: f.hint } : {};
+        : f.kind !== 'line' && f.hint ? { hint: f.hint } : {};
     const data = Object.entries(extra).map(([k, v]) => ` data-${k}="${escape(v)}"`).join('');
-    const block = f.kind === 'area' || f.kind === 'wide';
+    const block = f.kind === 'area' || f.kind === 'wide' || f.kind === 'photo';
     const tag = block ? 'div' : 'span';
     return `<${tag} class="answer answer--${f.kind}" data-answer="${f.key}" data-kind="${f.kind}"${data}></${tag}>${block ? '\n' : ''}`;
 }
@@ -188,8 +196,8 @@ const marked = new Marked({
         },
     }],
     renderer: {
-        // Блок кода «input ключ» — многострочное поле, «line ключ» — ответ в одну строку во всю ширину;
-        // текст блока — подсказка в пустом поле.
+        // Блок кода «input ключ» — многострочное поле, «line ключ» — ответ в одну строку во всю ширину,
+        // «photo ключ» — фото; текст блока — подсказка в пустом поле.
         code(t: Tokens.Code & { dup?: boolean }) {
             const f = blockField(t);
             if (!f) return false;
@@ -227,6 +235,17 @@ export function articleTokens(md: string): TokensList {
         else seen.add(key);
     });
     return tokens;
+}
+
+/** Есть ли в статье поле photo с этим ключом (первое с ключом: повтор — не поле). */
+export function hasPhotoField(md: string, key: string): boolean {
+    let found = false;
+    marked.walkTokens(articleTokens(md), (t) => {
+        if (t.type !== 'code' || (t as { dup?: boolean }).dup) return;
+        const f = blockField(t as Tokens.Code);
+        if (f?.kind === 'photo' && f.key === key) found = true;
+    });
+    return found;
 }
 
 /** Статья юнита (markdown) → HTML для Article.tsx. Чистая функция: рендерится на сервере. */

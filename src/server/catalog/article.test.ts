@@ -1,7 +1,7 @@
 // Статья юнита: какие абзацы становятся встраиванием, какие остаются ссылкой; сырой HTML — текстом.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { embedFor, renderArticle } from './article';
+import { embedFor, hasPhotoField, renderArticle } from './article';
 
 /** Список слов плейсхолдера YouGlish из data-yg-items; null — плейсхолдера нет. */
 function ygItems(html: string): unknown {
@@ -162,4 +162,31 @@ test('«line ключ» — ответ в одну строку во всю ши
     assert.match(html, /<li><p>What did she say\?<\/p>\n<div class="answer answer--wide" data-answer="ex4-1"/);
     // Другой язык блока и ключ не того вида — обычный код.
     assert.deepEqual(fields(renderArticle('```lines x\n```\n\n```line ключ\n```')), []);
+});
+
+test('«photo ключ» — поле фото с подсказкой; в пункте списка; повтор ключа — текст; поиск поля', () => {
+    const md = [
+        '```photo board',
+        'Сфотографируй доску',
+        '```',
+        '',
+        '1. Сними тетрадь',
+        '',
+        '   ```photo ex1-1',
+        '   ```',
+        '2. Next',
+        '',
+        '```photo board',
+        '```',
+    ].join('\n');
+    const html = renderArticle(md);
+    assert.deepEqual(fields(html), [
+        { key: 'board', kind: 'photo', hint: 'Сфотографируй доску' },
+        { key: 'ex1-1', kind: 'photo' },
+    ]);
+    assert.match(html, /<div class="answer answer--photo" data-answer="ex1-1" data-kind="photo"><\/div>/);
+    assert.match(html, /<pre><code>```photo board/);
+    assert.equal(hasPhotoField(md, 'ex1-1'), true);
+    assert.equal(hasPhotoField(md, 'nope'), false);
+    assert.equal(hasPhotoField('```input notes\n```', 'notes'), false);
 });

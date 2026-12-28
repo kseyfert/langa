@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { saveArticleAnswer } from '@/app/actions';
-import type { Answers } from '@/server/catalog/article';
+import { PHOTO_NAME, photoUrl, type Answers } from '@/server/catalog/article';
+import { preparePhoto } from './photoPrep';
 import { countLabel } from './wordCount';
 
 // Поля ответов в статье юнита (catalog-spec.md, «Поля ответов»; вид — design.md, «Статья юнита»). Места полей
@@ -33,7 +34,8 @@ export type FieldSpec =
     | { kind: 'line'; key: string }
     | { kind: 'choice'; key: string; options: string[] }
     | { kind: 'area'; key: string; hint: string }
-    | { kind: 'wide'; key: string; hint: string };
+    | { kind: 'wide'; key: string; hint: string }
+    | { kind: 'photo'; key: string; hint: string };
 
 /** Поле из места, которое поставил renderArticle; не того вида — null. */
 export function fieldOf(host: HTMLElement): FieldSpec | null {
@@ -42,7 +44,8 @@ export function fieldOf(host: HTMLElement): FieldSpec | null {
     switch (host.dataset.kind) {
         case 'line': return { kind: 'line', key };
         case 'area':
-        case 'wide': return { kind: host.dataset.kind, key, hint: host.dataset.hint ?? '' };
+        case 'wide':
+        case 'photo': return { kind: host.dataset.kind, key, hint: host.dataset.hint ?? '' };
         case 'choice': {
             let options: unknown;
             try { options = JSON.parse(host.dataset.options ?? '[]'); } catch { return null; }
@@ -128,6 +131,26 @@ export function useAnswers(unitId: number, initial: Answers) {
         };
     }, [unitId, flushAll]);
 
+    /**
+     * Ответ, который сохраняет не send, а сам run (фото: файл уходит своим запросом, ответ — имя файла). Пока
+     * идёт — в busy: экспорт в PDF его дождётся. Ошибка — текстом в результате (null — сохранилось).
+     */
+    const put = useCallback((key: string, run: () => Promise<string>): Promise<string | null> => {
+        const p = run().then(
+            (value) => {
+                now.current[key] = value;
+                saved.current[key] = value;
+                setValues((v) => ({ ...v, [key]: value }));
+                window.dispatchEvent(new CustomEvent<Sync>(SYNC, { detail: { unitId, key, value, from: self.current } }));
+                return null;
+            },
+            (e: unknown) => (e instanceof Error ? e.message : 'Не сохранилось'),
+        );
+        const done = p.then((error) => { busy.current.delete(key); return !error; });
+        busy.current.set(key, done);
+        return p;
+    }, [unitId]);
+
     const change = useCallback((key: string, value: string, at: 'pause' | 'now') => {
         now.current[key] = value;
         setValues((v) => ({ ...v, [key]: value }));
@@ -161,10 +184,14 @@ export function useAnswers(unitId: number, initial: Answers) {
         };
     }, [flushAll]);
 
-    return { values, errors, change, send };
+    return { values, errors, change, send, put };
 }
 
-type FieldProps = { spec: FieldSpec; value: string; error: string | undefined; change: (v: string, at: 'pause' | 'now') => void; leave: () => void };
+type FieldProps = {
+    spec: FieldSpec; value: string; error: string | undefined; change: (v: string, at: 'pause' | 'now') => void; leave: () => void;
+    /** Фото: сохранить ответ своим запросом (useAnswers.put) — unitId нужен для адреса. */
+    unitId: number; put: (run: () => Promise<string>) => Promise<string | null>;
+};
 
 /** Ошибка сохранения у поля: коротко, полный текст — в подсказке. */
 function Failed({ error }: { error: string | undefined }) {
@@ -231,8 +258,90 @@ function Wide({ spec, value, error, change, leave }: FieldProps & { spec: { kind
     );
 }
 
+/** Ответ маршрута фото: имя файла или ошибка текстом. */
+async function photoRequest(unitId: number, key: string, body: Blob | null): Promise<string> {
+    const res = await fetch(`/api/units/${unitId}/photos/${encodeURIComponent(key)}`, body
+        ? { method: 'PUT', body, headers: { 'Content-Type': 'image/jpeg' } }
+        : { method: 'DELETE' });
+    const data = await res.json().catch(() => null) as { name?: string; error?: string } | null;
+    if (!res.ok || typeof data?.name !== 'string') throw new Error(data?.error ?? `Сервер ответил ${res.status}`);
+    return data.name;
+}
+
+/** Первый файл-картинка из перетаскивания или вставки. */
+function imageOf(list: DataTransfer | null): File | null {
+    if (!list) return null;
+    const files = [...list.files];
+    if (!files.length) for (const it of list.items ?? []) if (it.kind === 'file') { const f = it.getAsFile(); if (f) files.push(f); }
+    return files.find((f) => f.type.startsWith('image/') || /\.(heic|heif)$/i.test(f.name)) ?? files[0] ?? null;
+}
+
+/**
+ * Фото («photo ключ»): выбрать файл, перетащить или вставить из буфера (поле в фокусе). Браузер уменьшает
+ * снимок и пересохраняет в JPEG (photoPrep), файл уходит своим запросом, ответ — имя файла. Есть фото —
+ * «Заменить» и «Убрать». Пока грузится — строка со спиннером; ошибка — текстом у поля.
+ */
+function Photo({ spec, value, unitId, put }: FieldProps & { spec: { kind: 'photo' } }) {
+    const pick = useRef<HTMLInputElement>(null);
+    const [busy, setBusy] = useState<'load' | 'drop' | null>(null);
+    const [error, setError] = useState<string | null>(null);
+    const [over, setOver] = useState(false);
+    const name = PHOTO_NAME.test(value) ? value : '';
+
+    const take = async (file: File | null) => {
+        if (!file || busy) return;
+        setError(null);
+        setBusy('load');
+        try {
+            const jpeg = await preparePhoto(file);
+            setError(await put(() => photoRequest(unitId, spec.key, jpeg)));
+        } catch (e) {
+            setError(e instanceof Error ? e.message : String(e));
+        } finally {
+            setBusy(null);
+        }
+    };
+    const drop = async () => {
+        setError(null);
+        setBusy('drop');
+        setError(await put(() => photoRequest(unitId, spec.key, null)));
+        setBusy(null);
+    };
+
+    return (
+        <div className={`answer__photo${over ? ' answer__photo--over' : ''}${name ? ' answer__photo--full' : ''}`}
+            tabIndex={0} aria-label={spec.hint || 'Фото'} aria-busy={!!busy}
+            onPaste={(e) => { const f = imageOf(e.clipboardData); if (f) { e.preventDefault(); void take(f); } }}
+            onDragOver={(e) => { e.preventDefault(); setOver(true); }}
+            onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false); }}
+            onDrop={(e) => { e.preventDefault(); setOver(false); void take(imageOf(e.dataTransfer)); }}>
+            <input ref={pick} type="file" accept="image/*" hidden
+                onChange={(e) => { void take(e.target.files?.[0] ?? null); e.target.value = ''; }} />
+            {name && <img className="answer__img" src={photoUrl(name)} alt={spec.hint || 'Фото'} />}
+            {!name && spec.hint && <span className="answer__photo-hint">{spec.hint}</span>}
+            <span className="answer__photo-bar">
+                {busy ? (
+                    <span className="muted answer__photo-wait"><span className="spinner" aria-hidden="true" />{busy === 'load' ? 'Загружаю фото…' : 'Убираю…'}</span>
+                ) : name ? (
+                    <>
+                        <button type="button" className="btn btn--quiet" onClick={() => pick.current?.click()}>Заменить</button>
+                        <button type="button" className="btn btn--quiet" onClick={() => void drop()}>Убрать</button>
+                    </>
+                ) : (
+                    <>
+                        <button type="button" className="btn" onClick={() => pick.current?.click()}>Выбрать фото</button>
+                        <span className="muted">или перетащи сюда, или вставь из буфера</span>
+                    </>
+                )}
+            </span>
+            {error && <span className="answer__error" role="alert">{error}</span>}
+        </div>
+    );
+}
+
 export function AnswerField(props: FieldProps) {
     const { spec, value, error, change, leave } = props;
+    if (spec.kind === 'photo') return <Photo {...props} spec={spec} />;
     if (spec.kind === 'area') return <Area {...props} spec={spec} />;
     if (spec.kind === 'wide') return <Wide {...props} spec={spec} />;
     if (spec.kind === 'choice') {

@@ -1,5 +1,5 @@
 import type { Token, Tokens } from 'marked';
-import { blockField, inlineField, paragraphEmbed, type Answers, type Field, type FieldToken } from './article';
+import { blockField, inlineField, paragraphEmbed, PHOTO_NAME, type Answers, type Field, type FieldToken } from './article';
 
 // Статья юнита → документ pdfmake (catalog-spec.md, «Экспорт в PDF»; вид — design.md). Переходник по токенам
 // разбора статьи (articleTokens): поля, ссылки и встраивания распознаёт тот же код, что у renderArticle, —
@@ -10,8 +10,15 @@ export type Content = string | Content[] | { [key: string]: unknown };
 export type DocDefinition = { [key: string]: unknown; content: Content[] };
 
 /** A4 в пунктах и поля страницы: ширина текста — для линеек пустых полей. */
-const PAGE = { width: 595.28, margin: 56 };
+const PAGE = { width: 595.28, height: 841.89, margin: 56 };
 const TEXT_WIDTH = PAGE.width - 2 * PAGE.margin;
+/** Фото — по ширине колонки, но не выше трети страницы (пропорции сохраняются: fit). */
+export const PHOTO_MAX_HEIGHT = Math.round((PAGE.height - 2 * PAGE.margin) / 3);
+
+/** Фото полей photo для документа: имя файла → data: URL (читает вызывающий; pdfmake диска не видит). */
+export type Photos = Record<string, string>;
+/** Что нужно на время сборки: ответы, фото и какие из них попали в документ. */
+type Ctx = { answers: Answers; photos: Photos; used: Set<string> };
 /** Ответ — цветом: фирменная слива, на белой бумаге читается как чернила другого цвета. */
 export const ANSWER_COLOR = '#6b2d5c';
 const RULE_COLOR = '#999999';
@@ -98,6 +105,18 @@ const rule = (top: number): Content => ({
     margin: [0, top, 0, 0],
 });
 
+/**
+ * Фото поля photo — по ширине колонки, не выше PHOTO_MAX_HEIGHT; пустое поле не печатается (null). Файла нет —
+ * пометка вместо фото: молча пропавший ответ хуже.
+ */
+function photoBlock(f: Field, ctx: Ctx): Content | null {
+    const v = ctx.answers[f.key] ?? '';
+    if (!PHOTO_NAME.test(v)) return null;
+    if (!ctx.photos[v]) return { text: '[фото не найдено]', color: RULE_COLOR, margin: [0, 2, 0, 6] };
+    ctx.used.add(v);
+    return { image: v, fit: [TEXT_WIDTH, PHOTO_MAX_HEIGHT], margin: [0, 2, 0, 8] };
+}
+
 /** Поле во всю ширину: ответ — цветом, переносы сохраняются; пусто — линейка, у input — несколько. */
 function blockAnswer(f: Field, answers: Answers): Content {
     const v = answers[f.key]?.trim() ? answers[f.key] : '';
@@ -132,16 +151,48 @@ const HEADING: Record<number, { fontSize: number; margin: number[] }> = {
     3: { fontSize: 11.5, margin: [0, 9, 0, 4] },
 };
 
-function blocks(tokens: Token[], answers: Answers): Content[] {
+/** Поле photo (не повтор ключа) — его токен. */
+const photoField = (t: Token | undefined): Field | null => {
+    if (t?.type !== 'code' || (t as { dup?: boolean }).dup) return null;
+    const f = blockField(t as Tokens.Code);
+    return f?.kind === 'photo' ? f : null;
+};
+
+/** Короткий абзац перед фото уходит на новую страницу вместе с ним (длиннее — пусть рвётся как обычно). */
+const LEAD_MAX = 300;
+
+function blocks(tokens: Token[], ctx: Ctx): Content[] {
     const out: Content[] = [];
-    for (const t of tokens) {
-        const c = block(t, answers);
-        if (c !== null) out.push(c);
+    /** Токен, из которого сделан последний блок out. */
+    let last: Token | null = null;
+    for (let i = 0; i < tokens.length; i++) {
+        const c = block(tokens[i], ctx);
+        if (c === null) continue;
+        if (photoField(tokens[i])) {
+            // Фото не отрывается от поля, которое идёт за ним (подпись, ответ по снимку), — одним неразрывным
+            // блоком. Короткий абзац перед ним — туда же: иначе он с заголовком оставался внизу страницы, а фото
+            // уезжало на следующую.
+            const group: Content[] = [c];
+            let j = i + 1;
+            while (tokens[j]?.type === 'space') j++;
+            const next = tokens[j] && withField([tokens[j]]) ? block(tokens[j], ctx) : null;
+            if (next !== null) {
+                group.push(next);
+                i = j;
+            }
+            if (last?.type === 'paragraph' && last.raw.length <= LEAD_MAX && !withField([last])) group.unshift(out.pop()!);
+            out.push(group.length > 1 ? { stack: group, unbreakable: true } : c);
+            last = tokens[i];
+            continue;
+        }
+        out.push(c);
+        last = tokens[i];
     }
     return out;
 }
 
-function block(t: Token, answers: Answers): Content | null {
+function block(t: Token, ctx: Ctx): Content | null {
+    const { answers } = ctx;
     switch (t.type) {
         case 'space': return null;
         case 'heading': {
@@ -159,7 +210,7 @@ function block(t: Token, answers: Answers): Content | null {
         case 'list': {
             const l = t as Tokens.List;
             const items = l.items.map((it) => {
-                const inner = blocks(it.tokens, answers);
+                const inner = blocks(it.tokens, ctx);
                 const one: Content = inner.length === 1 ? inner[0] : { stack: inner };
                 // Пункт с ответом не рвётся между страницами, если помещается целиком.
                 return withField(it.tokens) && it.text.length <= KEEP_MAX ? { stack: [one], unbreakable: true } : one;
@@ -172,7 +223,7 @@ function block(t: Token, answers: Answers): Content | null {
         case 'code': {
             const c = t as Tokens.Code & { dup?: boolean };
             const f = blockField(c);
-            if (f && !c.dup) return blockAnswer(f, answers);
+            if (f && !c.dup) return f.kind === 'photo' ? photoBlock(f, ctx) : blockAnswer(f, answers);
             return { text: c.text, preserveLeadingSpaces: true, fontSize: 9.5, margin: [12, 0, 0, 6] };
         }
         case 'table': {
@@ -192,7 +243,7 @@ function block(t: Token, answers: Answers): Content | null {
             const q = t as Tokens.Blockquote;
             // Цитата — линия слева, как на экране.
             return {
-                table: { widths: ['*'], body: [[{ stack: blocks(q.tokens, answers) }]] },
+                table: { widths: ['*'], body: [[{ stack: blocks(q.tokens, ctx) }]] },
                 layout: {
                     hLineWidth: () => 0, vLineWidth: (i: number) => (i === 0 ? 1.5 : 0), vLineColor: () => RULE_COLOR,
                     paddingLeft: () => 8, paddingRight: () => 0, paddingTop: () => 0, paddingBottom: () => 0,
@@ -206,14 +257,20 @@ function block(t: Token, answers: Answers): Content | null {
     }
 }
 
-/** Документ: A4, чёрный текст на белом, сверху название юнита, ниже — выбранные части статьи. */
-export function articleDoc(title: string, tokens: Token[], answers: Answers): DocDefinition {
+/**
+ * Документ: A4, чёрный текст на белом, сверху название юнита, ниже — выбранные части статьи. photos — фото
+ * ответов (имя → data: URL); в документ (images) попадают только напечатанные.
+ */
+export function articleDoc(title: string, tokens: Token[], answers: Answers, photos: Photos = {}): DocDefinition {
+    const ctx: Ctx = { answers, photos, used: new Set() };
+    const body = blocks(tokens, ctx);
     return {
         pageSize: 'A4',
         pageMargins: [PAGE.margin, PAGE.margin, PAGE.margin, PAGE.margin],
         info: { title },
         defaultStyle: { font: 'Inter', fontSize: 10.5, lineHeight: 1.3, color: '#000000' },
-        content: [{ text: title, bold: true, fontSize: 18, margin: [0, 0, 0, 12] }, ...blocks(tokens, answers)],
+        images: Object.fromEntries([...ctx.used].map((n) => [n, photos[n]])),
+        content: [{ text: title, bold: true, fontSize: 18, margin: [0, 0, 0, 12] }, ...body],
     };
 }
 

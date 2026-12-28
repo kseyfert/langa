@@ -99,7 +99,8 @@ export async function renderPdf(doc: DocDefinition): Promise<Buffer> {
         ...doc,
         content,
         // Заголовок не остаётся внизу страницы без текста: последний на странице или в нижних 15% — на новую.
-        pageBreakBefore: (node: Node, following: unknown[]) =>
-            node.headlineLevel === 1 && (following.length === 0 || node.startPosition.verticalRatio > 0.85),
+        // В pdfmake 0.3 второй аргумент — объект с getFollowingNodesOnPage(), а не массив, как в 0.2.
+        pageBreakBefore: (node: Node, page: { getFollowingNodesOnPage(): unknown[] }) =>
+            node.headlineLevel === 1 && (node.startPosition.verticalRatio > 0.85 || page.getFollowingNodesOnPage().length === 0),
     }).getBuffer();
 }

@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from '@/components/Icon';
-import type { Answers, YouglishItem } from '@/server/catalog/article';
+import { PHOTO_NAME, photoUrl, type Answers, type YouglishItem } from '@/server/catalog/article';
 import { AnswerField, fieldOf, useAnswers, type FieldSpec } from './ArticleAnswers';
 import './Article.css';
 
@@ -319,7 +319,7 @@ export function Article({ html, unitId, answers }: { html: string; unitId: numbe
     const [YG, setYG] = useState<YGApi | null>(null);
     const [open, setOpen] = useState<Open[]>([]);
     const [fields, setFields] = useState<Placed[] | null>(null);
-    const { values, errors, change, send } = useAnswers(unitId, answers);
+    const { values, errors, change, send, put } = useAnswers(unitId, answers);
 
     // До отрисовки: пустые рамки мест сразу становятся полями, без мигания.
     useLayoutEffect(() => {
@@ -372,7 +372,8 @@ export function Article({ html, unitId, answers }: { html: string; unitId: numbe
             {YG && open.map((o) => createPortal(<Youglish YG={YG} items={o.items} />, o.host, o.key))}
             {fields?.map(({ host, spec, gen }) => createPortal(
                 <AnswerField spec={spec} value={values[spec.key] ?? ''} error={errors[spec.key]}
-                    change={(v, at) => change(spec.key, v, at)} leave={() => send(spec.key)} />,
+                    change={(v, at) => change(spec.key, v, at)} leave={() => send(spec.key)}
+                    unitId={unitId} put={(run) => put(spec.key, run)} />,
                 host, `${gen}:${spec.key}`,
             ))}
             {fields && <Orphans values={values} keys={fields.map((f) => f.spec.key)} />}
@@ -382,7 +383,7 @@ export function Article({ html, unitId, answers }: { html: string; unitId: numbe
 
 /**
  * Ответы, полей которых в статье больше нет (ключ переименовали или убрали): не удаляются, а показываются
- * текстом в конце статьи — ответ не пропадает от правки статьи.
+ * в конце статьи — текстом, фото картинкой; ответ не пропадает от правки статьи.
  */
 function Orphans({ values, keys }: { values: Answers; keys: string[] }) {
     const left = Object.entries(values).filter(([k, v]) => v.trim() && !keys.includes(k));
@@ -394,7 +395,7 @@ function Orphans({ values, keys }: { values: Answers; keys: string[] }) {
                 {left.map(([k, v]) => (
                     <div key={k}>
                         <dt className="mono">{k}</dt>
-                        <dd>{v}</dd>
+                        <dd>{PHOTO_NAME.test(v) ? <img className="answer__img" src={photoUrl(v)} alt={k} /> : v}</dd>
                     </div>
                 ))}
             </dl>
