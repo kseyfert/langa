@@ -161,7 +161,8 @@ function nextExercise(units: PlannerUnit[], exercises: PlannerExercise[], attemp
 - Route handler, а не server action: actions идут по очереди (распознавание задержало бы «Дальше») и ограничены 1 МБ. Тело — запись как есть (`audio/webm` в Chrome, `audio/mp4` в Safari), до 20 МБ.
 - **Аудио не хранится**: приходит в запросе, уходит в ElevenLabs и забывается. Отключить хранение на стороне ElevenLabs (`enable_logging=false`) можно только в enterprise — не выключено.
 - **Ключ** — `ELEVENLABS_API_KEY`: на компьютере в `.env.local`, на сервере — в `env` `ecosystem.config.cjs`, оба вне git. Читается только на сервере; в клиент уходит лишь «ключ есть» (`VoiceProvider` в корневом layout), в лог и тексты ошибок не попадает (тела ответов ElevenLabs не показываются). Нет ключа — кнопки нет.
-- Клиент — `src/components/exercises/voice.tsx` (`useVoice`: MediaRecorder, запрос, отмена при снятии; `PlayerState` — пауза плеера и удержание автопаузы на время вопроса о микрофоне, даёт `SessionPlayer`), `VoiceButton.tsx`, `insertText.ts`.
+- Клиент — `src/components/exercises/voice.tsx`: `useVoice` (MediaRecorder, запрос, отмена при снятии; правила клавиши), общий на страницу обработчик правого ⌥ (выбирает задание в момент нажатия: фокус → плеер → единственное), `PlayerState` (от `SessionPlayer`: задание в плеере, пауза, удержание автопаузы на время вопроса о микрофоне); `VoiceButton.tsx` — капсула; `insertText.ts`. Образец вида и поведения — `reference/voice-capsule.html`.
+- **Волна — от того же потока, что пишет MediaRecorder:** `AnalyserNode` в своём `AudioContext` (к колонкам не подключён), громкость — RMS последних ~20 мс в дБ. Столбики и время двигаются мимо состояния React — прямо в DOM из `requestAnimationFrame`, раз в 80 мс. `AudioContext` закрывается вместе с потоком: индикатор микрофона в браузере гаснет сразу после остановки.
 
 ---
 

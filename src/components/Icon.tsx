@@ -14,9 +14,6 @@ const PATHS = {
     swap: <><path d="M2.5 5.5h10" /><path d="M10 3l2.5 2.5L10 8" /><path d="M13.5 10.5h-10" /><path d="M6 8l-2.5 2.5L6 13" /></>,
     // Скачать (design.md, готовые пути из AnkiBook) — экспорт статьи в PDF.
     download: <><path d="M8 2v8" /><path d="M4.5 6.8L8 10.3l3.5-3.5" /><path d="M2.5 13.2h11" /></>,
-    // Микрофон — голосовой ответ; квадрат — остановить запись.
-    mic: <><rect x="6" y="2" width="4" height="7.6" rx="2" /><path d="M3.6 7.6a4.4 4.4 0 0 0 8.8 0" /><path d="M8 12v2" /></>,
-    stop: <rect x="4.5" y="4.5" width="7" height="7" rx="1" />,
     // Круглый чекбокс: пустой и с галочкой.
     check: <circle cx="8" cy="8" r="6" />,
     checked: <><circle cx="8" cy="8" r="6" /><path d="M5.3 8.2l1.9 1.9 3.5-3.8" /></>,

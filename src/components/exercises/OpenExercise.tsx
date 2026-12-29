@@ -56,11 +56,12 @@ export function OpenExercise({ exerciseId, instructions, task, targetName, lengt
         if (showForm) focusQuietly(answer.current);
     }, [showForm, attempts.length]);
 
-    // Считается то же, что уйдёт на проверку, — без пробелов по краям.
     // Голосовой ответ: распознанное встаёт на место курсора, набранное остаётся. Автоотправки нет —
     // распознавание ошибается (living → leaving), текст надо просмотреть.
     const voiceOn = useVoiceAvailable();
-    const voice = useVoice((text) => {
+    const root = useRef<HTMLDivElement>(null);
+    const voiceButton = useRef<HTMLButtonElement>(null);
+    const onText = (text: string) => {
         const el = answer.current;
         // Поле на месте — курсор из него (браузер помнит его и без фокуса); иначе в конец.
         const start = el ? Math.min(el.selectionStart, draft.length) : draft.length;
@@ -72,11 +73,22 @@ export function OpenExercise({ exerciseId, instructions, task, targetName, lengt
             if (!el?.isConnected) return;
             el.setSelectionRange(next.caret, next.caret);
             focusQuietly(el);
+            // Напоминание просмотреть: фон сразу бледная слива и гаснет (переход — в CSS, когда класс снят).
+            el.classList.add('open__answer--fresh');
+            requestAnimationFrame(() => requestAnimationFrame(() => el.classList.remove('open__answer--fresh')));
         });
+    };
+    const voice = useVoice({
+        onText,
+        focusField: () => focusQuietly(answer.current),
+        enabled: voiceOn && showForm,
+        root,
+        button: voiceButton,
     });
     // Пока идёт запись или распознавание, проверять нельзя: ответ ещё не дописан.
     const listening = voice.state !== 'idle';
 
+    // Считается то же, что уйдёт на проверку, — без пробелов по краям.
     const chars = draft.trim().length;
     const fits = !length || (chars >= length.min && chars <= length.max);
 
@@ -115,7 +127,7 @@ export function OpenExercise({ exerciseId, instructions, task, targetName, lengt
     // «Что заметить» есть только у перевода; как и эталон, приходит с разбором.
     const note = solution && 'target_note_ru' in solution.content ? solution.content.target_note_ru : '';
     return (
-        <div className="exercise">
+        <div className="exercise" ref={root}>
             {instructions && <p className="exercise__instructions">{instructions}</p>}
             <div className="open__task">{task}</div>
 
@@ -168,7 +180,8 @@ export function OpenExercise({ exerciseId, instructions, task, targetName, lengt
                                 {chars} / {length.min} — {length.max}
                             </span>
                         )}
-                        {voiceOn && <VoiceButton state={voice.state} startedAt={voice.startedAt} onClick={voice.toggle} />}
+                        {voiceOn && <VoiceButton state={voice.state} byKey={voice.byKey} startedAt={voice.startedAt}
+                            level={voice.level} onClick={voice.click} buttonRef={voiceButton} />}
                         <button type="submit" form={formId} className="btn btn--primary exercise__check" disabled={busy || listening || !draft.trim() || !fits}>
                             {busy ? 'Проверяю…' : 'Проверить'}
                         </button>

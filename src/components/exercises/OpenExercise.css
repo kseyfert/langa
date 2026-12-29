@@ -73,14 +73,6 @@
 /* Счётчик прижат к кнопке: auto-отступ забирает он, у кнопки свой обнуляется. */
 .open__count { margin-left: auto; font-size: var(--t-xs); color: var(--ink-soft); }
 .open__count + .exercise__check { margin-left: 0; }
-/* Микрофон стоит вплотную к «Проверить»: справа их держит первый из ряда (счётчик или он сам). */
-/* Высота — по соседней «Проверить» (у значка нет строки текста), ширина — квадратнее обычной кнопки. */
-.voice { margin-left: auto; align-self: stretch; display: inline-flex; align-items: center; gap: var(--s-2); padding-inline: var(--s-3); }
-.open__count + .voice, .voice + .exercise__check { margin-left: 0; }
-/* Идёт запись — тот же акцент, что у выбранного варианта: слива на бледной сливе. */
-.voice--on, .voice--on:hover:not(:disabled) { border-color: var(--speak); background: var(--speak-bg); color: var(--speak); }
-.voice__time { font-size: var(--t-xs); }
-.voice .spinner { flex: none; }
 /* Недобор — ещё пишется, не ошибка; перебор надо сокращать — брак. */
 .open__count--over { color: var(--warn); }
 
@@ -89,3 +81,72 @@
     .open__score { text-align: left; }
     .open__better-row { grid-template-columns: minmax(0, 1fr); gap: 0; }
 }
+/* ---------- Голосовой ответ (design.md, «Голосовой ответ»; образец — reference/voice-capsule.html) ---------- */
+
+/* Текст пришёл голосом: фон поля сразу бледная слива и гаснет 900 мс — напоминание просмотреть. */
+.open__answer { transition: background 900ms ease-out; }
+.open__answer--fresh { background: var(--speak-bg); transition: none; }
+
+/* Микрофон вплотную к «Проверить»: справа их держит первый из ряда (счётчик или он сам).
+   Место в ряду — как у круга (основа --voice-h): капсула растёт только в свободное место строки
+   (до своей ширины, max-content) и не переносит соседей при записи. Не хватает — короче волна,
+   а не время и не «Проверить»: меньше значка, времени и полей капсула не сжимается. */
+.voice {
+    --voice-h: calc(var(--t-sm) * 1.5 + 2 * var(--s-2) + 2px);
+    position: relative; display: flex; justify-content: flex-end; margin-left: auto;
+    flex: 1 1 var(--voice-h); max-width: max-content; min-width: var(--voice-h);
+}
+.voice[data-state=rec] { min-width: calc(16px + 32px + var(--voice-h) - 16px); }
+.open__count { flex: none; white-space: nowrap; }
+.open__count + .voice, .voice + .exercise__check { margin-left: 0; }
+.exercise__check { flex: none; }
+/* Высота — как у «Проверить» (.btn: строка --t-sm и поля --s-2). Капсула и в строке каталога —
+   исключение из «радиус 3px»: круг в покое, раскрывается в ширину при записи. */
+.voice__btn {
+    height: var(--voice-h); min-width: 0; display: flex; align-items: center;
+    padding: 0 calc((var(--voice-h) - 2px - 16px) / 2);
+    border: var(--line); border-radius: var(--radius-pill); background: transparent; color: var(--ink);
+    font: inherit; cursor: pointer; transition: background 200ms, border-color 200ms, color 200ms;
+}
+.voice__btn:hover, .voice[data-state=rec] .voice__btn { border-color: var(--speak); background: var(--speak-bg); color: var(--speak); }
+.voice[data-state=wait] .voice__btn { border-color: var(--speak-bg); background: var(--speak-bg); color: var(--speak); cursor: default; }
+/* Запись клавишей кнопкой не останавливается — курсор этого не обещает. */
+.voice[data-state=rec][data-key] .voice__btn { cursor: default; }
+
+/* Ширины частей задают кадр каждому состоянию: круг → капсула 235px → 55px. Меняется ширина частей, а не кнопки. */
+.voice__icon { width: 16px; height: 16px; flex: none; display: grid; justify-items: center; overflow: hidden; transition: width 320ms cubic-bezier(0.2, 0, 0, 1); }
+.voice__i { grid-area: 1 / 1; opacity: 0; transform: scale(0.6); transition: opacity 160ms, transform 320ms cubic-bezier(0.2, 0, 0, 1); }
+.voice[data-state=idle] .voice__i--mic,
+.voice[data-state=rec]:not([data-key]) .voice__i--stop,
+.voice[data-state=rec][data-key] .voice__i--key { opacity: 1; transform: none; }
+.voice[data-state=wait] .voice__icon { width: 0; }
+/* 23 столбика прижаты вправо: свежий столбик виден всегда, а не хватает места — срезаются старые слева.
+   В обработке окно сужается до пяти крайних. */
+.voice__wave {
+    flex: 0 1 0; min-width: 0; height: 26px; display: flex; align-items: center; justify-content: flex-end;
+    overflow: hidden; transition: flex-basis 320ms cubic-bezier(0.2, 0, 0, 1);
+}
+.voice[data-state=rec] .voice__wave { flex-basis: 159px; }
+.voice[data-state=wait] .voice__wave { flex-basis: 27px; flex-shrink: 0; }
+/* Поля волны — отступом справа у столбиков: при сжатии срезается левый край, свежий столбик и зазор до времени остаются. */
+.voice__bars { flex: none; display: flex; gap: 3px; margin-right: 0; transition: margin 320ms cubic-bezier(0.2, 0, 0, 1); }
+.voice[data-state=rec] .voice__bars { margin-right: var(--s-3); }
+.voice__bars i { flex: none; width: 3px; height: 26px; border-radius: 2px; background: currentColor; transform: scaleY(0.12); transition: transform 90ms linear; }
+.voice__time {
+    width: 0; flex: none; overflow: hidden; opacity: 0; text-align: right; white-space: nowrap;
+    font-size: var(--t-xs); font-weight: 500;
+    transition: width 320ms cubic-bezier(0.2, 0, 0, 1), opacity 160ms;
+}
+.voice[data-state=rec] .voice__time { width: 32px; opacity: 1; }
+
+/* Подсказка — вид выпадающего меню (design.md), только в покое и под мышью. */
+.voice__tip {
+    position: absolute; right: 0; bottom: calc(100% + var(--s-2)); z-index: 2;
+    display: flex; gap: var(--s-2); align-items: baseline; padding: var(--s-1) var(--s-2);
+    border: var(--line); border-radius: var(--radius); background: var(--paper-lift);
+    box-shadow: 0 6px 20px rgb(0 0 0 / 12%); color: var(--ink-soft); font-size: var(--t-xs); white-space: nowrap;
+    pointer-events: none; opacity: 0; transition: opacity 120ms;
+}
+.voice[data-state=idle]:hover .voice__tip { opacity: 1; }
+.voice__tip b { padding: 0 var(--s-1); border: var(--line); border-radius: var(--radius); font-weight: 550; color: var(--ink); }
+@media (hover: none) { .voice__tip { display: none; } }

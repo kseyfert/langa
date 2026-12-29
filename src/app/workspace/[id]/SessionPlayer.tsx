@@ -157,7 +157,7 @@ export function SessionPlayer({ workspaceId }: { workspaceId: number }) {
         const done = () => setTimeout(() => { holding.current -= 1; }, 500);
         p.then(done, done);
     }, []);
-    const playerState = useMemo(() => ({ paused, hold }), [paused, hold]);
+    const playerState = useMemo(() => ({ inPlayer: true, paused, hold }), [paused, hold]);
 
     // Итог копирования на месте значка; null — обычный значок.
     const [copied, setCopied] = useState<'ok' | 'cancel' | null>(null);
