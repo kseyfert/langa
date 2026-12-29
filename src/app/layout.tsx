@@ -8,6 +8,8 @@ import { Translator } from '@/components/translator/Translator';
 import { SelectionTab } from '@/components/widget/SelectionTab';
 import { WidgetTop } from '@/components/widget/WidgetTop';
 import { User } from '@/components/User';
+import { VoiceProvider } from '@/components/exercises/voice';
+import { hasSpeechKey } from '@/server/speech/elevenlabs';
 import '@/styles/base.css';
 import '@/styles/App.css';
 
@@ -37,7 +39,8 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
                         </div>
                         <User name={USER_NAME} />
                     </header>
-                    <main>{children}</main>
+                    {/* Есть ли ключ распознавания — только да или нет: сам ключ в клиент не уходит. */}
+                    <main><VoiceProvider available={hasSpeechKey()}>{children}</VoiceProvider></main>
                 </div>
                 {/* В layout, а не на странице: состояние словарика и переводчика живёт между переходами. */}
                 <Dictionary recent={recent} />

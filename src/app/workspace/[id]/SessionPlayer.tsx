@@ -1,11 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, useTransition, type CSSProperties, type FocusEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type CSSProperties, type FocusEvent, type ReactNode } from 'react';
 import { domToBlob } from 'modern-screenshot';
 import { Article } from '@/components/Article';
 import { Icon } from '@/components/Icon';
 import { AnyExercise } from '@/components/exercises/AnyExercise';
 import { ActionsSlot } from '@/components/exercises/ExerciseActions';
+import { PlayerState } from '@/components/exercises/voice';
 import type { ExerciseView } from '@/server/tasks';
 import { nextSessionExercise, prepareNextExercise, sessionSummary, type Warmup } from '@/app/actions';
 import { PLANNER_CONFIG } from '@/server/learner/planner';
@@ -90,6 +91,8 @@ export function SessionPlayer({ workspaceId }: { workspaceId: number }) {
     const [pausedAt, setPausedAt] = useState<number | null>(null);
     // Пауза поставлена уходом со вкладки, а не вручную: только такую снимает возврат.
     const autoPaused = useRef(false);
+    // Идёт вопрос браузера о доступе к микрофону: его окно уводит фокус, но со страницы никто не ушёл.
+    const holding = useRef(0);
     const [over, setOver] = useState(false);
     const [current, setCurrent] = useState<Current | null>(null);
     // Идёт разминка: вместо задания — статья его юнита и «Готов». Только интерфейс: в базу ничего не пишется.
@@ -128,7 +131,7 @@ export function SessionPlayer({ workspaceId }: { workspaceId: number }) {
     useEffect(() => {
         if (!AUTO_PAUSE || !running || over) return;
         const pause = () => {
-            if (endAt == null || Date.now() >= endAt) return;
+            if (endAt == null || Date.now() >= endAt || holding.current > 0) return;
             autoPaused.current = true;
             setPausedAt(Date.now());
         };
@@ -146,6 +149,15 @@ export function SessionPlayer({ workspaceId }: { workspaceId: number }) {
             document.removeEventListener('visibilitychange', onHide);
         };
     }, [running, over, endAt]);
+
+    // Держим, пока вопрос о микрофоне открыт, и чуть после: blur проверяется на следующем такте,
+    // а возврат фокуса после ответа приходит не сразу.
+    const hold = useCallback((p: Promise<unknown>) => {
+        holding.current += 1;
+        const done = () => setTimeout(() => { holding.current -= 1; }, 500);
+        p.then(done, done);
+    }, []);
+    const playerState = useMemo(() => ({ paused, hold }), [paused, hold]);
 
     // Итог копирования на месте значка; null — обычный значок.
     const [copied, setCopied] = useState<'ok' | 'cancel' | null>(null);
@@ -455,8 +467,10 @@ export function SessionPlayer({ workspaceId }: { workspaceId: number }) {
                     <div className="player__exercise">
                         <p className="player__unit">{current.targetName}</p>
                         <ActionsSlot.Provider value={slot}>
-                            <AnyExercise key={current.exercise.id} exercise={current.exercise} targetName={current.targetName} onDone={onDone}
-                                onRegrade={(ok) => regrade(current.exercise.id, ok)} onDispute={() => focusQuietly(nextButton.current)} />
+                            <PlayerState.Provider value={playerState}>
+                                <AnyExercise key={current.exercise.id} exercise={current.exercise} targetName={current.targetName} onDone={onDone}
+                                    onRegrade={(ok) => regrade(current.exercise.id, ok)} onDispute={() => focusQuietly(nextButton.current)} />
+                            </PlayerState.Provider>
                         </ActionsSlot.Provider>
                     </div>
                 )}

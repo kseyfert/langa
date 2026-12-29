@@ -73,6 +73,14 @@
 /* Счётчик прижат к кнопке: auto-отступ забирает он, у кнопки свой обнуляется. */
 .open__count { margin-left: auto; font-size: var(--t-xs); color: var(--ink-soft); }
 .open__count + .exercise__check { margin-left: 0; }
+/* Микрофон стоит вплотную к «Проверить»: справа их держит первый из ряда (счётчик или он сам). */
+/* Высота — по соседней «Проверить» (у значка нет строки текста), ширина — квадратнее обычной кнопки. */
+.voice { margin-left: auto; align-self: stretch; display: inline-flex; align-items: center; gap: var(--s-2); padding-inline: var(--s-3); }
+.open__count + .voice, .voice + .exercise__check { margin-left: 0; }
+/* Идёт запись — тот же акцент, что у выбранного варианта: слива на бледной сливе. */
+.voice--on, .voice--on:hover:not(:disabled) { border-color: var(--speak); background: var(--speak-bg); color: var(--speak); }
+.voice__time { font-size: var(--t-xs); }
+.voice .spinner { flex: none; }
 /* Недобор — ещё пишется, не ошибка; перебор надо сокращать — брак. */
 .open__count--over { color: var(--warn); }
 

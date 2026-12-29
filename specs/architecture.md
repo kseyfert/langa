@@ -155,6 +155,14 @@ function nextExercise(units: PlannerUnit[], exercises: PlannerExercise[], attemp
 - **Память.** Замер RSS prod-сборки (`next start`), 2026-12-11: до синтеза — 154 МБ. Первая модель — +220 МБ (вместе с onnxruntime и WASM phonemizer), каждая следующая — +80…150 МБ (Southern English Female +150, VCTK +110, Northern English Male +90). Все четыре загружены — ~750 МБ, то есть **+600 МБ**; при долгом синтезе RSS колеблется в 630–810 МБ без роста (120 синтезов подряд). Модели остаются в памяти до перезапуска процесса. На сервере 3.8 ГБ, свободно 2.6, swap нет — запас есть, но пятую модель добавлять только с новым замером.
 - **Развёртывание:** после `git pull` и `npm ci` — `bash scripts/tts-voices.sh` (один раз и при новой модели в `voices.yaml`), затем `pm2 restart`. Модель, вычеркнутую из `voices.yaml`, скрипт не удаляет: её каталог в `data/tts-voices/` удалить руками, если на неё не ссылаются задания (иначе их звук, которого нет в кэше, не сделать).
 
+### Голосовой ввод
+- **Распознавание — ElevenLabs Speech to Text** (`src/server/speech/elevenlabs.ts`, `POST /api/transcribe`): модель `scribe_v3`, `language_code=en`, `numbers_format=words`, `tag_audio_events=false`, `timestamps_granularity=none`; `no_verbatim` не включён — нужно сказанное дословно, с ошибками. Выбран за дословность: в проверке 2026-12-29 дошли 16 из 16 намеренных ошибок.
+- **Без подсказок.** В распознавание не уходят ни задание, ни эталон, ни юнит, ни `keyterms`: подсказка тянет текст к правильному ответу, и проверка оценивала бы не сказанное. Маршрут знает только звук.
+- Route handler, а не server action: actions идут по очереди (распознавание задержало бы «Дальше») и ограничены 1 МБ. Тело — запись как есть (`audio/webm` в Chrome, `audio/mp4` в Safari), до 20 МБ.
+- **Аудио не хранится**: приходит в запросе, уходит в ElevenLabs и забывается. Отключить хранение на стороне ElevenLabs (`enable_logging=false`) можно только в enterprise — не выключено.
+- **Ключ** — `ELEVENLABS_API_KEY`: на компьютере в `.env.local`, на сервере — в `env` `ecosystem.config.cjs`, оба вне git. Читается только на сервере; в клиент уходит лишь «ключ есть» (`VoiceProvider` в корневом layout), в лог и тексты ошибок не попадает (тела ответов ElevenLabs не показываются). Нет ключа — кнопки нет.
+- Клиент — `src/components/exercises/voice.tsx` (`useVoice`: MediaRecorder, запрос, отмена при снятии; `PlayerState` — пауза плеера и удержание автопаузы на время вопроса о микрофоне, даёт `SessionPlayer`), `VoiceButton.tsx`, `insertText.ts`.
+
 ---
 
 ## 4. Состояние работы

@@ -9,6 +9,9 @@ import { OpenAttempt } from './OpenAttempt';
 import './Exercise.css';
 import { focusQuietly } from '@/components/focusQuietly';
 import './OpenExercise.css';
+import { insertText } from './insertText';
+import { useVoice, useVoiceAvailable } from './voice';
+import { VoiceButton } from './VoiceButton';
 
 type Done = { answer: string; evaluation: OpenEvaluation };
 
@@ -54,13 +57,33 @@ export function OpenExercise({ exerciseId, instructions, task, targetName, lengt
     }, [showForm, attempts.length]);
 
     // Считается то же, что уйдёт на проверку, — без пробелов по краям.
+    // Голосовой ответ: распознанное встаёт на место курсора, набранное остаётся. Автоотправки нет —
+    // распознавание ошибается (living → leaving), текст надо просмотреть.
+    const voiceOn = useVoiceAvailable();
+    const voice = useVoice((text) => {
+        const el = answer.current;
+        // Поле на месте — курсор из него (браузер помнит его и без фокуса); иначе в конец.
+        const start = el ? Math.min(el.selectionStart, draft.length) : draft.length;
+        const end = el ? Math.min(el.selectionEnd, draft.length) : draft.length;
+        const next = insertText(draft, start, end, text);
+        setDraft(next.value);
+        // Курсор — за вставкой, когда новое значение уже в поле.
+        requestAnimationFrame(() => {
+            if (!el?.isConnected) return;
+            el.setSelectionRange(next.caret, next.caret);
+            focusQuietly(el);
+        });
+    });
+    // Пока идёт запись или распознавание, проверять нельзя: ответ ещё не дописан.
+    const listening = voice.state !== 'idle';
+
     const chars = draft.trim().length;
     const fits = !length || (chars >= length.min && chars <= length.max);
 
     const submit = (e: FormEvent) => {
         e.preventDefault();
         const text = draft.trim();
-        if (!text || busy || !fits) return;
+        if (!text || busy || !fits || listening) return;
         startBusy(async () => {
             setError(null);
             const res = await checkExercise(exerciseId, { text });
@@ -132,6 +155,7 @@ export function OpenExercise({ exerciseId, instructions, task, targetName, lengt
                         autoCapitalize="off" spellCheck={false}
                     />
                     {error && <p className="error">{error}</p>}
+                    {voice.error && <p className="error">{voice.error}</p>}
                     <ExerciseActions>
                         {pending && (
                             <button type="button" className="btn btn--quiet" disabled={busy} onClick={reveal}>
@@ -144,7 +168,8 @@ export function OpenExercise({ exerciseId, instructions, task, targetName, lengt
                                 {chars} / {length.min} — {length.max}
                             </span>
                         )}
-                        <button type="submit" form={formId} className="btn btn--primary exercise__check" disabled={busy || !draft.trim() || !fits}>
+                        {voiceOn && <VoiceButton state={voice.state} startedAt={voice.startedAt} onClick={voice.toggle} />}
+                        <button type="submit" form={formId} className="btn btn--primary exercise__check" disabled={busy || listening || !draft.trim() || !fits}>
                             {busy ? 'Проверяю…' : 'Проверить'}
                         </button>
                     </ExerciseActions>
