@@ -1,0 +1,19 @@
+/* Сообщение ошибки — данные, а не фраза интерфейса: моноширинным, длинное переносится по символам. */
+.crash__message { overflow-wrap: anywhere; }
+
+/* Панель с текстом (design.md, «Панель с текстом/файлом»). */
+.crash__panel { border: var(--line); border-radius: var(--radius); background: var(--paper-deep); overflow: hidden; }
+.crash__head { padding: var(--s-1) var(--s-1) var(--s-1) var(--s-3); gap: var(--s-2); }
+.crash__name { font-size: var(--t-sm); }
+.crash__copy { margin-left: auto; }
+.crash__log {
+    display: block; width: 100%; height: 50vh; margin: 0; resize: vertical;
+    padding: var(--s-2) var(--s-3);
+    font-size: var(--t-xs); line-height: 1.6; white-space: pre;
+    color: var(--ink); background: var(--paper-lift);
+    border: 0; border-top: var(--line);
+}
+.crash__log:focus { outline: none; }
+
+/* Блок действий экрана: «назад» слева, главное справа. */
+.crash__actions { justify-content: space-between; padding-top: var(--s-4); border-top: var(--line); }

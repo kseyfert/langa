@@ -8,6 +8,7 @@ import { Translator } from '@/components/translator/Translator';
 import { SelectionTab } from '@/components/widget/SelectionTab';
 import { WidgetTop } from '@/components/widget/WidgetTop';
 import { User } from '@/components/User';
+import { ClientLog } from '@/components/ClientLog';
 import { VoiceProvider } from '@/components/exercises/voice';
 import { hasSpeechKey } from '@/server/speech/elevenlabs';
 import '@/styles/base.css';
@@ -27,6 +28,8 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     return (
         <html lang="ru">
             <body>
+                {/* Первым: журнал для экрана ошибки должен видеть и ошибки соседних виджетов. */}
+                <ClientLog />
                 <div className="app">
                     <header className="topbar">
                         <div className="topbar__start">
